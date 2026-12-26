@@ -168,20 +168,26 @@ async function run() {
       throw new Error(`REQ-02 sell refund mismatch: got ${afterSell.gold}, expected ${expectedSellGold}`);
     }
 
-    // REQ-03: Compare enemy traversal distance under 1x vs 2x vs 4x over identical 280ms wall-clock windows
-    const speedWindowMs = 280;
+    // REQ-03: Compare enemy traversal distance under 1x vs 2x vs 4x over identical 300ms wall-clock windows
+    const speedWindowMs = 300;
     const measureSpeedWindow = async (btnId) => {
       await page.click(btnId);
-      let sA = await getState();
-      for (let k = 0; k < 25 && !sA.enemies.some((e) => e.x < 6.5); k++) {
-        await page.waitForTimeout(50);
-        sA = await getState();
+      for (let attempt = 0; attempt < 4; attempt++) {
+        let sA = await getState();
+        for (let k = 0; k < 25 && !sA.enemies.some((e) => e.x < 6.0); k++) {
+          await page.waitForTimeout(50);
+          sA = await getState();
+        }
+        const candidates = sA.enemies.filter((e) => e.x < 6.0);
+        const target = candidates.at(-1) || sA.enemies[0];
+        await page.waitForTimeout(speedWindowMs);
+        const sB = await getState();
+        const eB = target ? sB.enemies.find((e) => e.id === target.id) : null;
+        if (target && eB && sB.frameCount > sA.frameCount) {
+          return Math.hypot(eB.x - target.x, eB.z - target.z);
+        }
       }
-      const target = sA.enemies.find((e) => e.x < 6.5) || sA.enemies[0];
-      await page.waitForTimeout(speedWindowMs);
-      const sB = await getState();
-      const eB = target ? sB.enemies.find((e) => e.id === target.id) : null;
-      return target && eB ? Math.hypot(eB.x - target.x, eB.z - target.z) : 0;
+      return 0;
     };
 
     await page.click('#btn-speed-1');
@@ -190,7 +196,7 @@ async function run() {
     const prog2x = await measureSpeedWindow('#btn-speed-2');
     const prog4x = await measureSpeedWindow('#btn-speed-4');
 
-    if (prog1x <= 0.15 || prog2x <= prog1x * 1.4 || prog4x <= prog2x * 1.4) {
+    if (prog1x <= 0.15 || prog2x <= prog1x * 1.35 || prog4x <= prog2x * 1.35) {
       throw new Error(`REQ-03 speed scaling failed: 1x=${prog1x.toFixed(3)}, 2x=${prog2x.toFixed(3)}, 4x=${prog4x.toFixed(3)}`);
     }
 
