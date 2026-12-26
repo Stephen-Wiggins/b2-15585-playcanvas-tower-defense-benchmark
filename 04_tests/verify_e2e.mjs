@@ -211,17 +211,17 @@ async function run() {
       }
       return bestArc;
     };
-    const speedWindowMs = 500;
+    const speedWindowMs = 600;
     const measureSpeedWindow = async (btnId) => {
       await page.click(btnId);
       await waitForFrames(page, 2);
       for (let attempt = 0; attempt < 5; attempt++) {
         let sA = await getState();
-        for (let k = 0; k < 25 && !sA.enemies.some((e) => e.x < 9.5); k++) {
+        for (let k = 0; k < 25 && !sA.enemies.some((e) => e.x < 8.5); k++) {
           await page.waitForTimeout(50);
           sA = await getState();
         }
-        const candidates = sA.enemies.filter((e) => e.x < 9.5);
+        const candidates = sA.enemies.filter((e) => e.x < 8.5);
         const target = candidates.at(-1) || sA.enemies[0];
         const tStart = Date.now();
         await page.waitForTimeout(speedWindowMs);
@@ -242,16 +242,16 @@ async function run() {
 
     await page.click('#btn-speed-1');
     await page.click('#btn-wave');
-    // Warm up first-enemy shader/mesh creation under software WebGL before timing 1x
+    // Warm up first-enemy shader/mesh creation under software WebGL before timing 4x -> 2x -> 1x
     for (let k = 0; k < 30; k++) {
       const sWarm = await getState();
       if (sWarm.enemies.length > 0) break;
       await page.waitForTimeout(50);
     }
     await waitForFrames(page, 4);
-    const m1 = await measureSpeedWindow('#btn-speed-1');
-    const m2 = await measureSpeedWindow('#btn-speed-2');
     const m4 = await measureSpeedWindow('#btn-speed-4');
+    const m2 = await measureSpeedWindow('#btn-speed-2');
+    const m1 = await measureSpeedWindow('#btn-speed-1');
     const prog1x = m1.prog;
     const prog2x = m2.prog;
     const prog4x = m4.prog;

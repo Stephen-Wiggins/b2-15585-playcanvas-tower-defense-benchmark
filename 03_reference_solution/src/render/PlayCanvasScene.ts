@@ -257,6 +257,7 @@ export class PlayCanvasScene {
     });
     this.app.setCanvasFillMode(pc.FILLMODE_NONE);
     this.app.setCanvasResolution(pc.RESOLUTION_AUTO);
+    this.app.graphicsDevice.maxPixelRatio = this.isSoftwareRenderer ? 0.65 : Math.min(window.devicePixelRatio || 1, 2);
     this.syncSize();
 
     engine.glBackend = this.app.graphicsDevice.isWebGL2 ? 'playcanvas-webgl2' : 'playcanvas-webgl1';

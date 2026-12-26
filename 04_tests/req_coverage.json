@@ -2,7 +2,7 @@
   "target": "03_reference_solution",
   "seed": "20261226",
   "strict": true,
-  "timestamp": "2026-12-26T17:11:56.628Z",
+  "timestamp": "2026-12-26T17:16:38.944Z",
   "all_passed": true,
   "requirements": {
     "REQ-01": {
@@ -11,19 +11,19 @@
     },
     "REQ-02": {
       "passed": true,
-      "detail": "Built all 4 tower families (14 total), upgraded Lv.2 (5), 70% sell refund (160->195, +35g), Laser Lv.1 vs scout: unchilled=19 vs chilled=25.65 (1.35x)."
+      "detail": "Built all 4 tower families (14 total), upgraded Lv.2 (6), 70% sell refund (160->195, +35g), Laser Lv.1 vs scout: unchilled=19 vs chilled=25.65 (1.35x)."
     },
     "REQ-03": {
       "passed": true,
-      "detail": "500ms equal-window traversal: 1x=1.24 (505ms/5f) vs 2x=2.52 (504ms/5f, 2.03x) vs 4x=5.00 (503ms/5f, 4.03x) cells; 10-wave kills=107, goldEarned=1388."
+      "detail": "600ms equal-window traversal: 1x=1.44 (604ms/10f) vs 2x=3.00 (603ms/10f, 2.08x) vs 4x=5.96 (606ms/10f, 4.14x) cells; 10-wave kills=109, goldEarned=1404."
     },
     "REQ-04": {
       "passed": true,
-      "detail": "Verified VICTORY (wave 10, lives=15, kills=107, score=3638) and DEFEAT (lives=0, leaked=20, score=210) with all 6 modal DOM fields matching state."
+      "detail": "Verified VICTORY (wave 10, lives=17, kills=109, score=3709) and DEFEAT (lives=0, leaked=20, score=210) with all 6 modal DOM fields matching state."
     },
     "REQ-05": {
       "passed": true,
-      "detail": "Clean WebGL loop (playcanvas-webgl2, frameDelta=5), zero console/page errors; pre-Restart DEFEAT cleanup (sawActiveCombat=true, scene={\"towers\":1,\"enemies\":0,\"projectiles\":0,\"vfx\":0}) and Restart reset (wave=0/towers=0/lives=20/gold=260) verified."
+      "detail": "Clean WebGL loop (playcanvas-webgl2, frameDelta=9), zero console/page errors; pre-Restart DEFEAT cleanup (sawActiveCombat=true, scene={\"towers\":1,\"enemies\":0,\"projectiles\":0,\"vfx\":0}) and Restart reset (wave=0/towers=0/lives=20/gold=260) verified."
     }
   }
 }
