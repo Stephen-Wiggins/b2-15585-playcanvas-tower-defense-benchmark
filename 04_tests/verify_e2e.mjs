@@ -212,16 +212,43 @@ async function run() {
       return bestArc;
     };
     const speedWindowMs = 600;
+    const ensureEnemyNearStart = async (btnId) => {
+      let s = await getState();
+      for (let k = 0; k < 25 && !s.enemies.some((e) => e.x < 7.5); k++) {
+        if (s.phase === 'ready' && s.enemies.length === 0) {
+          await page.click('#btn-wave');
+        }
+        await page.waitForTimeout(50);
+        s = await getState();
+      }
+      if (!s.enemies.some((e) => e.x < 7.5)) {
+        // Flush any stragglers past exit at 4x so next wave can spawn cleanly near start
+        await page.click('#btn-speed-4');
+        for (let k = 0; k < 60; k++) {
+          s = await getState();
+          if (s.phase === 'ready' && s.enemies.length === 0) {
+            await page.click('#btn-wave');
+            break;
+          }
+          await page.waitForTimeout(100);
+        }
+        for (let k = 0; k < 30; k++) {
+          s = await getState();
+          if (s.enemies.some((e) => e.x < 7.5)) break;
+          await page.waitForTimeout(50);
+        }
+        await page.click(btnId);
+        await waitForFrames(page, 2);
+        s = await getState();
+      }
+      return s;
+    };
     const measureSpeedWindow = async (btnId) => {
       await page.click(btnId);
       await waitForFrames(page, 2);
       for (let attempt = 0; attempt < 5; attempt++) {
-        let sA = await getState();
-        for (let k = 0; k < 25 && !sA.enemies.some((e) => e.x < 8.5); k++) {
-          await page.waitForTimeout(50);
-          sA = await getState();
-        }
-        const candidates = sA.enemies.filter((e) => e.x < 8.5);
+        const sA = await ensureEnemyNearStart(btnId);
+        const candidates = sA.enemies.filter((e) => e.x < 7.5);
         const target = candidates.at(-1) || sA.enemies[0];
         const tStart = Date.now();
         await page.waitForTimeout(speedWindowMs);

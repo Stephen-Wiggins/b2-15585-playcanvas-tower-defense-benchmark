@@ -257,7 +257,7 @@ export class PlayCanvasScene {
     });
     this.app.setCanvasFillMode(pc.FILLMODE_NONE);
     this.app.setCanvasResolution(pc.RESOLUTION_AUTO);
-    this.app.graphicsDevice.maxPixelRatio = this.isSoftwareRenderer ? 0.65 : Math.min(window.devicePixelRatio || 1, 2);
+    this.app.graphicsDevice.maxPixelRatio = this.isSoftwareRenderer ? 0.6 : Math.min(window.devicePixelRatio || 1, 2);
     this.syncSize();
 
     engine.glBackend = this.app.graphicsDevice.isWebGL2 ? 'playcanvas-webgl2' : 'playcanvas-webgl1';
@@ -305,7 +305,7 @@ export class PlayCanvasScene {
       const ext = gl.getExtension('WEBGL_debug_renderer_info');
       const renderer = ext ? String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) || '') : String(gl.getParameter(gl.RENDERER) || '');
       gl.getExtension('WEBGL_lose_context')?.loseContext();
-      return /swiftshader|llvmpipe|softpipe|software/i.test(renderer);
+      return /swiftshader|llvmpipe|softpipe|mesa|software/i.test(renderer);
     } catch {
       return false;
     }
@@ -560,7 +560,7 @@ export class PlayCanvasScene {
       type: 'directional',
       color: new pc.Color(1, 0.95, 0.84),
       intensity: 2.15,
-      castShadows: true,
+      castShadows: !this.isSoftwareRenderer,
       shadowDistance: 52,
       shadowResolution: this.isSoftwareRenderer ? 512 : 1024,
       shadowBias: 0.08,
