@@ -2,12 +2,12 @@
   "target": "03_reference_solution",
   "seed": "20261226",
   "strict": true,
-  "timestamp": "2026-12-26T07:43:27.219Z",
+  "timestamp": "2026-12-26T07:47:29.990Z",
   "all_passed": true,
   "requirements": {
     "REQ-01": {
       "passed": true,
-      "detail": "Main path rerouted 12->16; in-flight enemy #2 path updated live around (7,4); choke (10,4) rejected with gold intact (160g)."
+      "detail": "Main path rerouted 12->16; in-flight enemy #3 path updated live around (7,4); choke (10,4) rejected with gold intact (160g)."
     },
     "REQ-02": {
       "passed": true,
@@ -23,7 +23,7 @@
     },
     "REQ-05": {
       "passed": true,
-      "detail": "Clean WebGL loop (playcanvas-webgl2, frameDelta=7), zero console/page errors; pre-Restart DEFEAT cleanup (sawActiveCombat=true, scene={\"towers\":1,\"enemies\":0,\"projectiles\":0,\"vfx\":0}) and Restart reset (wave=0/towers=0/lives=20/gold=260) verified."
+      "detail": "Clean WebGL loop (playcanvas-webgl2, frameDelta=17), zero console/page errors; pre-Restart DEFEAT cleanup (sawActiveCombat=true, scene={\"towers\":1,\"enemies\":0,\"projectiles\":0,\"vfx\":0}) and Restart reset (wave=0/towers=0/lives=20/gold=260) verified."
     }
   }
 }

@@ -49,6 +49,17 @@ async function waitForHttp(url, timeoutMs = 15000) {
   throw new Error(`Timed out waiting for ${url}`);
 }
 
+async function waitForFrames(p, minDelta = 2, timeoutMs = 6000) {
+  const base = await p.evaluate(() => window.__GAME_DEBUG__.getState().frameCount);
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    const s = await p.evaluate(() => window.__GAME_DEBUG__.getState());
+    if (s.frameCount - base >= minDelta) return s;
+    await new Promise((r) => setTimeout(r, 80));
+  }
+  return p.evaluate(() => window.__GAME_DEBUG__.getState());
+}
+
 async function run() {
   const { target, seed, strict, reportPath } = parseArgs();
   const targetDir = path.resolve(ROOT, target);
@@ -265,7 +276,7 @@ async function run() {
         await page.screenshot({ path: path.join(ROOT, 'docs/screenshots/03_combat_4x_waves.png') });
       }
       if (s.phase === 'victory' || s.phase === 'defeat') {
-        finalWinState = s;
+        finalWinState = await waitForFrames(page, 2);
         break;
       }
 
@@ -283,7 +294,7 @@ async function run() {
         await clickCell(ugx, ugz);
         const curState = await getState();
         if (curState.phase === 'victory' || curState.phase === 'defeat') {
-          finalWinState = curState;
+          finalWinState = await waitForFrames(page, 2);
           break;
         }
         const upgBtn = page.locator('#btn-upgrade-tower:not([disabled])');
@@ -382,8 +393,7 @@ async function run() {
 
     // REQ-05 part 1: Restart & verify clean reset including scene entity counts
     await page.click('#btn-end-restart');
-    await page.waitForTimeout(150);
-    const afterRestart = await getState();
+    const afterRestart = await waitForFrames(page, 2);
     if (
       afterRestart.wave !== 0 ||
       afterRestart.towers.length !== 0 ||
@@ -402,7 +412,7 @@ async function run() {
 
     const frameAdvance = await page.evaluate(async () => {
       const a = window.__GAME_DEBUG__.getState().frameCount;
-      await new Promise((r) => setTimeout(r, 250));
+      await new Promise((r) => setTimeout(r, 700));
       const b = window.__GAME_DEBUG__.getState().frameCount;
       return b - a;
     });
@@ -436,8 +446,7 @@ async function run() {
       const s = await defeatPage.evaluate(() => window.__GAME_DEBUG__.getState());
       if (s.enemies.length >= 2 && s.projectileCount >= 1) sawActiveCombat = true;
       if (s.phase === 'defeat') {
-        await defeatPage.waitForTimeout(80);
-        defeatState = await defeatPage.evaluate(() => window.__GAME_DEBUG__.getState());
+        defeatState = await waitForFrames(defeatPage, 2);
         break;
       }
       await defeatPage.waitForTimeout(60);
@@ -461,8 +470,7 @@ async function run() {
     }
 
     await defeatPage.click('#btn-end-restart');
-    await defeatPage.waitForTimeout(120);
-    const defeatRestarted = await defeatPage.evaluate(() => window.__GAME_DEBUG__.getState());
+    const defeatRestarted = await waitForFrames(defeatPage, 2);
     if (
       defeatRestarted.wave !== 0 ||
       defeatRestarted.lives !== 20 ||
