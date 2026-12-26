@@ -1,0 +1,6 @@
+node_modules/
+**/node_modules/
+.DS_Store
+*.log
+03_reference_solution/tsconfig.tsbuildinfo
+02_starter_project/tsconfig.tsbuildinfo

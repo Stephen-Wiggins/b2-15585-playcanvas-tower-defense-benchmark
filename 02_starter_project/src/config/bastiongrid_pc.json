@@ -1,0 +1,97 @@
+{
+  "gameId": "bastiongrid-3d",
+  "title": "BastionGrid 3D",
+  "seedDefault": 20261226,
+  "grid": {
+    "cols": 12,
+    "rows": 9,
+    "cellSize": 2.0,
+    "spawn": [0, 4],
+    "exit": [11, 4]
+  },
+  "economy": {
+    "startingGold": 260,
+    "startingLives": 20,
+    "sellRefundRate": 0.7,
+    "chilledSynergyMultiplier": 1.35
+  },
+  "towers": {
+    "rapid": {
+      "id": "rapid",
+      "name": "Pulse Autocannon",
+      "label": "速射机炮",
+      "hotkey": "1",
+      "cost": 50,
+      "upgradeCost": 55,
+      "levels": [
+        { "damage": 18, "range": 3.5, "fireRate": 3.6, "projectileSpeed": 18 },
+        { "damage": 30, "range": 4.0, "fireRate": 5.4, "projectileSpeed": 22 }
+      ],
+      "color": "#38bdf8",
+      "synergyChill": false
+    },
+    "laser": {
+      "id": "laser",
+      "name": "Prism Lance",
+      "label": "棱镜激光",
+      "hotkey": "2",
+      "cost": 75,
+      "upgradeCost": 85,
+      "levels": [
+        { "damage": 52, "range": 4.4, "fireRate": 1.65, "projectileSpeed": 0 },
+        { "damage": 90, "range": 5.0, "fireRate": 2.25, "projectileSpeed": 0 }
+      ],
+      "color": "#f43f5e",
+      "synergyChill": true
+    },
+    "frost": {
+      "id": "frost",
+      "name": "Cryo Pylon",
+      "label": "寒霜信标",
+      "hotkey": "3",
+      "cost": 65,
+      "upgradeCost": 70,
+      "levels": [
+        { "damage": 16, "range": 3.6, "fireRate": 1.5, "slowFactor": 0.48, "slowDuration": 2.8, "aoeRadius": 1.6 },
+        { "damage": 28, "range": 4.2, "fireRate": 2.1, "slowFactor": 0.38, "slowDuration": 3.6, "aoeRadius": 2.1 }
+      ],
+      "color": "#22d3ee",
+      "synergyChill": false
+    },
+    "splash": {
+      "id": "splash",
+      "name": "Mortar Bastion",
+      "label": "迫击炮台",
+      "hotkey": "4",
+      "cost": 85,
+      "upgradeCost": 95,
+      "levels": [
+        { "damage": 54, "range": 4.5, "fireRate": 0.9, "projectileSpeed": 12, "splashRadius": 1.9 },
+        { "damage": 92, "range": 5.1, "fireRate": 1.25, "projectileSpeed": 15, "splashRadius": 2.4 }
+      ],
+      "color": "#f59e0b",
+      "synergyChill": true
+    }
+  },
+  "enemies": {
+    "scout": { "name": "Scout", "hp": 55, "speed": 2.4, "reward": 18, "armor": 0, "livesCost": 1, "radius": 0.32, "color": "#a3e635" },
+    "sprinter": { "name": "Sprinter", "hp": 45, "speed": 3.4, "reward": 16, "rewardBonus": 0, "armor": 0, "livesCost": 1, "radius": 0.27, "color": "#facc15" },
+    "trooper": { "name": "Trooper", "hp": 95, "speed": 2.25, "reward": 20, "armor": 0.05, "livesCost": 1, "radius": 0.36, "color": "#fb923c" },
+    "armored": { "name": "Armored Brute", "hp": 195, "speed": 1.6, "reward": 28, "armor": 0.25, "livesCost": 1, "radius": 0.44, "color": "#94a3b8" },
+    "shielded": { "name": "Shield Drone", "hp": 155, "speed": 2.45, "reward": 26, "armor": 0.15, "livesCost": 1, "radius": 0.36, "color": "#c084fc" },
+    "golem": { "name": "Siege Golem", "hp": 390, "speed": 1.45, "reward": 42, "armor": 0.3, "livesCost": 2, "radius": 0.5, "color": "#f87171" },
+    "boss": { "name": "Dreadnought", "hp": 1250, "speed": 1.25, "reward": 160, "armor": 0.35, "livesCost": 5, "radius": 0.68, "color": "#e11d48" }
+  },
+  "waves": [
+    { "wave": 1, "groups": [{ "type": "scout", "count": 6, "interval": 0.45 }] },
+    { "wave": 2, "groups": [{ "type": "scout", "count": 6, "interval": 0.4 }, { "type": "sprinter", "count": 4, "interval": 0.34 }] },
+    { "wave": 3, "groups": [{ "type": "trooper", "count": 8, "interval": 0.4 }] },
+    { "wave": 4, "groups": [{ "type": "armored", "count": 5, "interval": 0.5 }, { "type": "sprinter", "count": 5, "interval": 0.32 }] },
+    { "wave": 5, "groups": [{ "type": "trooper", "count": 8, "interval": 0.36 }, { "type": "shielded", "count": 4, "interval": 0.42 }] },
+    { "wave": 6, "groups": [{ "type": "armored", "count": 7, "interval": 0.45 }, { "type": "sprinter", "count": 6, "interval": 0.3 }] },
+    { "wave": 7, "groups": [{ "type": "shielded", "count": 7, "interval": 0.36 }, { "type": "trooper", "count": 6, "interval": 0.34 }] },
+    { "wave": 8, "groups": [{ "type": "golem", "count": 5, "interval": 0.55 }, { "type": "sprinter", "count": 6, "interval": 0.3 }] },
+    { "wave": 9, "groups": [{ "type": "golem", "count": 7, "interval": 0.48 }, { "type": "shielded", "count": 8, "interval": 0.34 }] },
+    { "wave": 10, "groups": [{ "type": "armored", "count": 6, "interval": 0.4 }, { "type": "boss", "count": 2, "interval": 1.1 }, { "type": "sprinter", "count": 6, "interval": 0.3 }] }
+  ]
+}
