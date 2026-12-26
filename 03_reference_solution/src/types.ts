@@ -163,4 +163,12 @@ export interface GameStateSnapshot {
   lastNoticeError: boolean;
   frameCount: number;
   glBackend: string;
+  damageSamples: Array<{
+    family: TowerFamily;
+    enemyType: EnemyType;
+    chilled: boolean;
+    damageDealt: number;
+    hpBefore: number;
+    hpAfter: number;
+  }>;
 }

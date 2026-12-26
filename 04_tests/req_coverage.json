@@ -2,7 +2,7 @@
   "target": "03_reference_solution",
   "seed": "20261226",
   "strict": true,
-  "timestamp": "2026-12-26T01:29:21.630Z",
+  "timestamp": "2026-12-26T01:34:18.245Z",
   "all_passed": true,
   "requirements": {
     "REQ-01": {
@@ -11,11 +11,11 @@
     },
     "REQ-02": {
       "passed": true,
-      "detail": "Built all 4 tower families (14 total), upgraded Lv.2 (6), verified 70% sell refund (145g)."
+      "detail": "Built all 4 tower families (14 total), upgraded Lv.2 (6), 70% sell refund (110->145, +35g), observed Laser(scout) unchilled=52 vs chilled=70.2 (1.35x)."
     },
     "REQ-03": {
       "passed": true,
-      "detail": "4x speed (4.00) > 1x (1.00), 10-wave kills=112, goldEarned=2910."
+      "detail": "1x=1.00 cells vs 4x=4.00 cells in 420ms (4.00x ratio), 10-wave kills=112, goldEarned=2910."
     },
     "REQ-04": {
       "passed": true,
@@ -23,7 +23,7 @@
     },
     "REQ-05": {
       "passed": true,
-      "detail": "Clean WebGL loop (playcanvas-webgl2, frameDelta=10), zero console/page errors, clean Restart reset."
+      "detail": "Clean WebGL loop (playcanvas-webgl2, frameDelta=9), zero console/page errors, Restart reset wave=0/0 towers=0/0 lives=20/20 gold=260/260."
     }
   }
 }

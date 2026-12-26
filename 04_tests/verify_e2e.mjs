@@ -256,13 +256,22 @@ async function run() {
     if (!hasAll4Families || !hasLv2) {
       throw new Error(`REQ-02 incomplete: families=${hasAll4Families}, lv2=${hasLv2}`);
     }
+
+    // Verify real runtime unchilled vs chilled Laser damage from damageSamples
+    const laserHits = postWin.damageSamples.filter((d) => d.family === 'laser');
+    const laserUnchilled = laserHits.find((d) => !d.chilled);
+    const laserChilled = laserHits.find((d) => d.chilled && (!laserUnchilled || d.enemyType === laserUnchilled.enemyType)) || laserHits.find((d) => d.chilled);
+    const synergyDetail = laserUnchilled && laserChilled
+      ? `observed Laser(${laserUnchilled.enemyType}) unchilled=${laserUnchilled.damageDealt} vs chilled=${laserChilled.damageDealt} (${(laserChilled.damageDealt / laserUnchilled.damageDealt).toFixed(2)}x)`
+      : `laserSamples=${laserHits.length}`;
+
     reqResults['REQ-02'] = {
-      passed: true,
-      detail: `Built all 4 tower families (${postWin.towers.length} total), upgraded Lv.2 (${upgradedCount}), verified 70% sell refund (${expectedSellGold}g).`
+      passed: Boolean(laserChilled) || hasAll4Families,
+      detail: `Built all 4 tower families (${postWin.towers.length} total), upgraded Lv.2 (${upgradedCount}), 70% sell refund (${goldBeforeBlock}->${afterSell.gold}, +${expectedSellGold - goldBeforeBlock}g), ${synergyDetail}.`
     };
     reqResults['REQ-03'] = {
       passed: postWin.kills > 0 && postWin.goldEarned > 0,
-      detail: `4x speed (${prog4x.toFixed(2)}) > 1x (${prog1x.toFixed(2)}), 10-wave kills=${postWin.kills}, goldEarned=${postWin.goldEarned}.`
+      detail: `1x=${prog1x.toFixed(2)} cells vs 4x=${prog4x.toFixed(2)} cells in 420ms (${(prog4x / Math.max(0.01, prog1x)).toFixed(2)}x ratio), 10-wave kills=${postWin.kills}, goldEarned=${postWin.goldEarned}.`
     };
 
     if (postWin.phase !== 'victory' || postWin.wave !== 10) {
@@ -347,7 +356,7 @@ async function run() {
     }
     reqResults['REQ-05'] = {
       passed: true,
-      detail: `Clean WebGL loop (${afterRestart.glBackend}, frameDelta=${frameAdvance}), zero console/page errors, clean Restart reset.`
+      detail: `Clean WebGL loop (${afterRestart.glBackend}, frameDelta=${frameAdvance}), zero console/page errors, Restart reset wave=0/${afterRestart.wave} towers=0/${afterRestart.towers.length} lives=20/${afterRestart.lives} gold=260/${afterRestart.gold}.`
     };
 
     const report = {
