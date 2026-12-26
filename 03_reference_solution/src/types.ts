@@ -1,4 +1,5 @@
 export type TowerFamily = 'rapid' | 'laser' | 'frost' | 'splash';
+export type TargetPriority = 'first' | 'strongest' | 'lowest_hp' | 'closest';
 export type EnemyType = 'scout' | 'sprinter' | 'trooper' | 'armored' | 'shielded' | 'golem' | 'boss';
 export type GamePhase = 'ready' | 'wave' | 'victory' | 'defeat';
 
@@ -57,6 +58,7 @@ export interface GameConfig {
     cellSize: number;
     spawn: [number, number];
     exit: [number, number];
+    obstacles: [number, number][];
   };
   economy: {
     startingGold: number;
@@ -75,17 +77,20 @@ export interface PlacedTower {
   gz: number;
   family: TowerFamily;
   level: 1 | 2;
+  targetPriority: TargetPriority;
   totalSpent: number;
+  totalDamage: number;
   cooldown: number;
   yaw: number;
+  recoil: number;
   kills: number;
 }
 
 export interface ActiveEnemy {
   id: number;
   type: EnemyType;
-  x: number; // grid coordinate space (0..cols)
-  z: number; // grid coordinate space (0..rows)
+  x: number;
+  z: number;
   hp: number;
   maxHp: number;
   baseSpeed: number;
@@ -93,6 +98,7 @@ export interface ActiveEnemy {
   reward: number;
   livesCost: number;
   radius: number;
+  yaw: number;
   chillTimer: number;
   slowFactor: number;
   path: [number, number][];
@@ -101,14 +107,21 @@ export interface ActiveEnemy {
 
 export interface ActiveProjectile {
   id: number;
+  startX: number;
+  startZ: number;
   x: number;
   z: number;
+  yOffset: number;
   targetId: number;
+  sourceTowerId: number;
   damage: number;
   speed: number;
   splashRadius: number;
   synergyChill: boolean;
   towerLevel: number;
+  isMortar: boolean;
+  totalDist: number;
+  traveled: number;
   color: string;
 }
 
@@ -140,20 +153,30 @@ export interface GameStateSnapshot {
   paused: boolean;
   selectedFamily: TowerFamily;
   selectedTowerId: number | null;
+  hoverCell: [number, number] | null;
+  hoverCanBuild: boolean;
+  previewPath: [number, number][] | null;
+  obstacles: [number, number][];
+  upcomingWavePreview: string;
   towers: Array<{
     id: number;
     gx: number;
     gz: number;
     family: TowerFamily;
     level: number;
+    targetPriority: TargetPriority;
     totalSpent: number;
+    totalDamage: number;
+    kills: number;
     yaw: number;
+    recoil: number;
   }>;
   enemies: Array<{
     id: number;
     type: EnemyType;
     x: number;
     z: number;
+    yaw: number;
     hp: number;
     maxHp: number;
     chilled: boolean;

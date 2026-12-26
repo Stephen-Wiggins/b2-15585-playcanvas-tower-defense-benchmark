@@ -5,8 +5,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <link rel="icon" href="data:," />
     <title>BastionGrid 3D — PlayCanvas 2.25 Tower Defense</title>
-    <script type="module" crossorigin src="./assets/index-CsiIkLwV.js"></script>
-    <link rel="stylesheet" crossorigin href="./assets/index-mVJ7V18V.css">
+    <script type="module" crossorigin src="./assets/index-C-7ggBYu.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-CdhN1viN.css">
   </head>
   <body>
     <div id="app">
@@ -31,6 +31,7 @@
           </div>
           <button id="btn-wave" class="btn primary">Start Wave</button>
           <button id="btn-autowave" class="btn" aria-pressed="false">Auto: OFF</button>
+          <button id="btn-cam-reset" class="btn" title="Reset Camera (C)">Cam</button>
           <button id="btn-mute" class="btn" aria-pressed="false">Audio: ON</button>
           <button id="btn-restart" class="btn danger">Restart</button>
         </div>
@@ -38,12 +39,13 @@
 
       <main class="stage-wrap">
         <canvas id="game-canvas"></canvas>
+        <div id="wave-preview" class="wave-floating">W1: 6x Scout</div>
         <div id="toast" class="toast hidden" role="status"></div>
 
         <aside class="inspector" id="inspector-panel">
           <h3>Tactical Inspector</h3>
           <div id="inspector-body" class="inspector-body">
-            <p class="hint">选择下方炮塔后点击 3D 网格建塔；点击已建炮塔可升级或 70% 折价拆除。禁止完全封死入口到基地路径。</p>
+            <p class="hint">悬停网格实时预览 A* 路径与射程；右键拖拽旋转视角，滚轮缩放，禁止完全封死路径。</p>
           </div>
         </aside>
 
@@ -83,7 +85,7 @@
             <div class="tc-main"><strong>Mortar Bastion</strong><small>85g · 范围溅射(对冰冻+35%)</small></div>
           </button>
         </div>
-        <div class="hotkeys-hint">快捷键: [1-4] 选塔 · [Space] 开波 · [U] 升级 · [X] 卖塔 · [R] 重开</div>
+        <div class="hotkeys-hint">[1-4] 选塔 · [Space] 开波 · [U] 升级 · [X] 卖塔 · [C] 相机 · [R] 重开</div>
       </footer>
     </div>
   </body>

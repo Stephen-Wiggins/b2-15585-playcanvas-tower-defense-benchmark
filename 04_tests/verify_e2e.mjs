@@ -117,14 +117,37 @@ async function run() {
     }
 
     if (target === '03_reference_solution') {
+      // Hover (7,4) before placing to verify live hover ghost + preview A* path telemetry
+      const hoverPos = await page.evaluate(() => window.__GAME_DEBUG__.getGridCellScreenPos(7, 4));
+      await page.mouse.move(hoverPos.x, hoverPos.y);
+      await page.waitForTimeout(80);
+      const hoverState = await getState();
+      if (!hoverState.hoverCell || !hoverState.hoverCanBuild || !hoverState.previewPath || hoverState.previewPath.length <= startPathLen) {
+        throw new Error(`Hover A* preview failed: ${JSON.stringify({ hoverCell: hoverState.hoverCell, canBuild: hoverState.hoverCanBuild, len: hoverState.previewPath?.length })}`);
+      }
+      await page.mouse.move(20, 20);
       await page.screenshot({ path: path.join(ROOT, 'docs/screenshots/01_title_and_grid.png') });
     }
 
-    // REQ-01 part 1: Build exit wing + verify choke rejection keeps gold intact
+    // Test target priority switching on a built tower + verify obstacle rejection at (2,1)
+    const obsPos = await page.evaluate(() => window.__GAME_DEBUG__.getGridCellScreenPos(2, 1));
+    await page.mouse.click(obsPos.x, obsPos.y);
+    await page.waitForTimeout(60);
+    const afterObsClick = await getState();
+    if (!afterObsClick.lastNoticeError || afterObsClick.towers.length !== 0) {
+      throw new Error(`Obstacle (2,1) reject failed: ${JSON.stringify(afterObsClick.lastNotice)}`);
+    }
+
+    // REQ-01 part 1: Build exit wing + switch target priority + verify choke rejection keeps gold intact
     await page.click('.tower-card[data-family="rapid"]');
     await clickCell(11, 3);
+    await page.click('.prio-btn[data-prio="strongest"]');
     await clickCell(11, 5);
     const afterGateWalls = await getState();
+    const firstTower = afterGateWalls.towers.find((t) => t.gx === 11 && t.gz === 3);
+    if (!firstTower || firstTower.targetPriority !== 'strongest') {
+      throw new Error(`Target priority UI switch failed: ${JSON.stringify(firstTower)}`);
+    }
     const goldBeforeBlock = afterGateWalls.gold;
     await clickCell(10, 4); // completely seals (11,4)
     const afterBlockAttempt = await getState();
@@ -145,7 +168,8 @@ async function run() {
       throw new Error(`REQ-02 sell refund mismatch: got ${afterSell.gold}, expected ${expectedSellGold}`);
     }
 
-    // REQ-03: Compare enemy traversal distance under 1x vs 2x vs 4x in open lane before towers engage
+    // REQ-03: Compare enemy traversal distance under 1x vs 2x vs 4x over identical 280ms wall-clock windows
+    const speedWindowMs = 280;
     const measureSpeedWindow = async (btnId) => {
       await page.click(btnId);
       let sA = await getState();
@@ -154,7 +178,7 @@ async function run() {
         sA = await getState();
       }
       const target = sA.enemies.find((e) => e.x < 6.5) || sA.enemies[0];
-      await page.waitForTimeout(280);
+      await page.waitForTimeout(speedWindowMs);
       const sB = await getState();
       const eB = target ? sB.enemies.find((e) => e.id === target.id) : null;
       return target && eB ? Math.hypot(eB.x - target.x, eB.z - target.z) : 0;
@@ -220,6 +244,7 @@ async function run() {
 
     let planIdx = 0;
     let shotCaptured = false;
+    let wave7Captured = false;
     const victoryDeadline = Date.now() + 75000;
     let finalWinState = null;
 
@@ -229,7 +254,8 @@ async function run() {
         shotCaptured = true;
         await page.screenshot({ path: path.join(ROOT, 'docs/screenshots/02_astar_reroute_synergy.png') });
       }
-      if (s.wave >= 7 && target === '03_reference_solution' && !fs.existsSync(path.join(ROOT, 'docs/screenshots/03_combat_4x_waves.png'))) {
+      if (s.wave >= 7 && !wave7Captured && target === '03_reference_solution') {
+        wave7Captured = true;
         await page.screenshot({ path: path.join(ROOT, 'docs/screenshots/03_combat_4x_waves.png') });
       }
       if (s.phase === 'victory' || s.phase === 'defeat') {
@@ -245,14 +271,24 @@ async function run() {
           planIdx++;
           continue;
         }
-      } else if (upgradedCount < upgradeTargets.length && s.gold >= 95) {
+      }
+      if ((planIdx >= 4 || planIdx >= buildPlan.length) && upgradedCount < upgradeTargets.length && s.gold >= 95) {
         const [ugx, ugz] = upgradeTargets[upgradedCount];
         await clickCell(ugx, ugz);
+        const curState = await getState();
+        if (curState.phase === 'victory' || curState.phase === 'defeat') {
+          finalWinState = curState;
+          break;
+        }
         const upgBtn = page.locator('#btn-upgrade-tower:not([disabled])');
         if (await upgBtn.count()) {
-          await upgBtn.click();
-          upgradedCount++;
-          continue;
+          try {
+            await upgBtn.click({ timeout: 2500 });
+            upgradedCount++;
+            continue;
+          } catch {
+            // Wave may end and open victory modal right between hover and click
+          }
         }
       }
       await page.waitForTimeout(200);
@@ -294,7 +330,7 @@ async function run() {
     };
     reqResults['REQ-03'] = {
       passed: postWin.kills > 0 && postWin.goldEarned > 0,
-      detail: `360ms traversal 1x=${prog1x.toFixed(2)} vs 2x=${prog2x.toFixed(2)} vs 4x=${prog4x.toFixed(2)} cells, 10-wave kills=${postWin.kills}, goldEarned=${postWin.goldEarned}.`
+      detail: `${speedWindowMs}ms equal-window traversal: 1x=${prog1x.toFixed(2)} vs 2x=${prog2x.toFixed(2)} (${(prog2x / prog1x).toFixed(2)}x) vs 4x=${prog4x.toFixed(2)} (${(prog4x / prog1x).toFixed(2)}x) cells; 10-wave kills=${postWin.kills}, goldEarned=${postWin.goldEarned}.`
     };
 
     if (postWin.phase !== 'victory' || postWin.wave !== 10) {
@@ -392,13 +428,16 @@ async function run() {
     const defeatDeadline = Date.now() + 45000;
     while (Date.now() < defeatDeadline) {
       const s = await defeatPage.evaluate(() => window.__GAME_DEBUG__.getState());
-      if (s.enemies.length > 0 && s.projectileCount > 0) sawActiveCombat = true;
+      if (s.enemies.length >= 2 && s.projectileCount >= 1) sawActiveCombat = true;
       if (s.phase === 'defeat') {
         await defeatPage.waitForTimeout(80);
         defeatState = await defeatPage.evaluate(() => window.__GAME_DEBUG__.getState());
         break;
       }
-      await defeatPage.waitForTimeout(80);
+      await defeatPage.waitForTimeout(60);
+    }
+    if (!sawActiveCombat) {
+      throw new Error('REQ-05 defeat scenario never observed active enemies + mid-air projectiles before defeat');
     }
     if (!defeatState || defeatState.lives !== 0 || defeatState.leaked <= 0) {
       throw new Error(`REQ-04 defeat scenario failed: ${JSON.stringify(defeatState)}`);
@@ -418,8 +457,19 @@ async function run() {
     await defeatPage.click('#btn-end-restart');
     await defeatPage.waitForTimeout(120);
     const defeatRestarted = await defeatPage.evaluate(() => window.__GAME_DEBUG__.getState());
-    if (defeatRestarted.towers.length !== 0 || defeatRestarted.sceneEntityCounts.towers !== 0) {
-      throw new Error(`REQ-05 post-defeat restart failed: ${JSON.stringify(defeatRestarted.sceneEntityCounts)}`);
+    if (
+      defeatRestarted.wave !== 0 ||
+      defeatRestarted.lives !== 20 ||
+      defeatRestarted.gold !== 260 ||
+      defeatRestarted.towers.length !== 0 ||
+      defeatRestarted.enemies.length !== 0 ||
+      defeatRestarted.projectileCount !== 0 ||
+      defeatRestarted.sceneEntityCounts.towers !== 0 ||
+      defeatRestarted.sceneEntityCounts.enemies !== 0 ||
+      defeatRestarted.sceneEntityCounts.projectiles !== 0 ||
+      defeatRestarted.sceneEntityCounts.vfx !== 0
+    ) {
+      throw new Error(`REQ-05 post-defeat restart failed: ${JSON.stringify(defeatRestarted)}`);
     }
     await defeatCtx.close();
 

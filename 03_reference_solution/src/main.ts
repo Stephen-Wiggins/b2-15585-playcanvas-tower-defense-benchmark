@@ -1,7 +1,7 @@
 import './styles.css';
 import { CONFIG, GameEngine } from './core/GameEngine';
 import { PlayCanvasScene } from './render/PlayCanvasScene';
-import type { GameStateSnapshot, TowerFamily } from './types';
+import type { GameStateSnapshot, TargetPriority, TowerFamily } from './types';
 
 declare global {
   interface Window {
@@ -17,6 +17,7 @@ const engine = new GameEngine();
 const scene = new PlayCanvasScene(canvas, engine);
 
 const seedBadge = document.getElementById('seed-badge')!;
+const wavePreview = document.getElementById('wave-preview')!;
 const statWave = document.getElementById('stat-wave')!;
 const statLives = document.getElementById('stat-lives')!;
 const statGold = document.getElementById('stat-gold')!;
@@ -36,6 +37,7 @@ const endScore = document.getElementById('end-score')!;
 
 const btnWave = document.getElementById('btn-wave') as HTMLButtonElement;
 const btnAuto = document.getElementById('btn-autowave') as HTMLButtonElement;
+const btnCamReset = document.getElementById('btn-cam-reset') as HTMLButtonElement;
 const btnMute = document.getElementById('btn-mute') as HTMLButtonElement;
 const btnRestart = document.getElementById('btn-restart') as HTMLButtonElement;
 const btnEndRestart = document.getElementById('btn-end-restart') as HTMLButtonElement;
@@ -46,7 +48,8 @@ let lastInspectorKey = '';
 
 function renderHud(): void {
   const s = engine.getState();
-  seedBadge.textContent = `seed: ${s.seed}`;
+  seedBadge.textContent = `seed:${s.seed}`;
+  wavePreview.textContent = s.upcomingWavePreview;
   statWave.textContent = `${s.wave} / ${s.totalWaves}`;
   statLives.textContent = `${s.lives} / ${s.maxLives}`;
   statGold.textContent = String(s.gold);
@@ -74,24 +77,48 @@ function renderHud(): void {
   }
 
   const sel = s.towers.find((t) => t.id === s.selectedTowerId) ?? null;
-  const inspectorKey = sel ? `${sel.id}:${sel.level}:${s.gold}` : `none:${s.selectedFamily}`;
+  const spec = sel ? CONFIG.towers[sel.family] : CONFIG.towers[s.selectedFamily];
+  const canAffordUpgrade = sel ? sel.level < 2 && s.gold >= spec.upgradeCost : false;
+  const inspectorKey = sel
+    ? `${sel.id}:${sel.level}:${sel.targetPriority}:${canAffordUpgrade}`
+    : `none:${s.selectedFamily}:${s.hoverCell ? s.hoverCell.join(',') : ''}:${s.hoverCanBuild}`;
+
   if (inspectorKey !== lastInspectorKey) {
     lastInspectorKey = inspectorKey;
     if (sel) {
-      const spec = CONFIG.towers[sel.family];
       const lvl = spec.levels[sel.level - 1];
       const refund = Math.floor(sel.totalSpent * CONFIG.economy.sellRefundRate);
+      const prios: Array<{ id: TargetPriority; label: string }> = [
+        { id: 'first', label: '先锋' },
+        { id: 'strongest', label: '最强' },
+        { id: 'lowest_hp', label: '残血' },
+        { id: 'closest', label: '最近' }
+      ];
       inspectorBody.innerHTML = `
         <div><strong>#${sel.id} ${spec.label}</strong> (Lv.${sel.level}) · 位置 (${sel.gx},${sel.gz})</div>
         <div>伤害 ${lvl.damage} · 射程 ${lvl.range} · 射速 ${lvl.fireRate}/s</div>
+        <div>战绩：击杀 <strong id="ins-kills">${sel.kills}</strong> · 累计伤害 <strong id="ins-dmg">${sel.totalDamage}</strong></div>
         <div>累计投入 ${sel.totalSpent}g · 拆除返还 <strong>${refund}g</strong></div>
+        <div class="prio-row">
+          ${prios
+            .map(
+              (p) =>
+                `<button class="prio-btn ${sel.targetPriority === p.id ? 'active' : ''}" data-prio="${p.id}">${p.label}</button>`
+            )
+            .join('')}
+        </div>
         <div class="inspector-actions">
-          <button id="btn-upgrade-tower" class="btn primary" ${sel.level >= 2 ? 'disabled' : ''}>
+          <button id="btn-upgrade-tower" class="btn primary" ${sel.level >= 2 || !canAffordUpgrade ? 'disabled' : ''}>
             ${sel.level >= 2 ? '已满级' : `升级 Lv.2 (${spec.upgradeCost}g)`}
           </button>
           <button id="btn-sell-tower" class="btn danger">拆除 (+${refund}g)</button>
         </div>
       `;
+      inspectorBody.querySelectorAll<HTMLButtonElement>('.prio-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          engine.setTowerPriority(sel.id, btn.dataset.prio as TargetPriority);
+        });
+      });
       document.getElementById('btn-upgrade-tower')?.addEventListener('click', () => {
         engine.upgradeSelectedTower();
       });
@@ -99,14 +126,23 @@ function renderHud(): void {
         engine.sellSelectedTower();
       });
     } else {
-      const spec = CONFIG.towers[s.selectedFamily];
       const lvl = spec.levels[0];
+      const hoverInfo = s.hoverCell
+        ? s.previewPath
+          ? `悬停 (${s.hoverCell[0]},${s.hoverCell[1]}) · 预演路径 <strong>${s.previewPath.length}</strong> 步`
+          : `悬停 (${s.hoverCell[0]},${s.hoverCell[1]}) · <span style="color:#fda4af">不可建造</span>`
+        : '悬停网格实时预览 A* 路径改道与射程圈。';
       inspectorBody.innerHTML = `
         <div>当前选择：<strong>${spec.label}</strong> (${spec.cost}g)</div>
         <div>基础伤害 ${lvl.damage} · 射程 ${lvl.range} · 射速 ${lvl.fireRate}/s</div>
-        <p class="hint" style="margin-top:6px;">点击 3D 网格空地建塔；禁止完全封死从 (0,4) 到 (11,4) 的路径。</p>
+        <p class="hint" style="margin-top:6px;">${hoverInfo}</p>
       `;
     }
+  } else if (sel) {
+    const kEl = document.getElementById('ins-kills');
+    const dEl = document.getElementById('ins-dmg');
+    if (kEl) kEl.textContent = String(sel.kills);
+    if (dEl) dEl.textContent = String(sel.totalDamage);
   }
 
   if (s.phase === 'victory' || s.phase === 'defeat') {
@@ -126,7 +162,17 @@ function renderHud(): void {
   requestAnimationFrame(renderHud);
 }
 
+canvas.addEventListener('mousemove', (ev) => {
+  const cell = scene.screenToCell(ev.clientX, ev.clientY);
+  engine.setHoverCell(cell);
+});
+
+canvas.addEventListener('mouseleave', () => {
+  engine.setHoverCell(null);
+});
+
 canvas.addEventListener('click', (ev) => {
+  if (ev.button !== 0) return;
   const cell = scene.screenToCell(ev.clientX, ev.clientY);
   if (cell) {
     engine.handleCellClick(cell[0], cell[1]);
@@ -153,6 +199,10 @@ btnWave.addEventListener('click', () => {
 
 btnAuto.addEventListener('click', () => {
   engine.toggleAutoWave();
+});
+
+btnCamReset.addEventListener('click', () => {
+  scene.resetCamera();
 });
 
 btnMute.addEventListener('click', () => {
@@ -190,6 +240,8 @@ window.addEventListener('keydown', (ev) => {
     engine.upgradeSelectedTower();
   } else if (ev.key.toLowerCase() === 'x' || ev.key === 'Backspace') {
     engine.sellSelectedTower();
+  } else if (ev.key.toLowerCase() === 'c') {
+    scene.resetCamera();
   } else if (ev.key.toLowerCase() === 'r') {
     engine.restart();
   }

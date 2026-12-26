@@ -2,7 +2,7 @@
   "target": "03_reference_solution",
   "seed": "20261226",
   "strict": true,
-  "timestamp": "2026-12-26T01:38:14.497Z",
+  "timestamp": "2026-12-26T01:45:03.987Z",
   "all_passed": true,
   "requirements": {
     "REQ-01": {
@@ -11,11 +11,11 @@
     },
     "REQ-02": {
       "passed": true,
-      "detail": "Built all 4 tower families (14 total), upgraded Lv.2 (6), 70% sell refund (160->195, +35g), Laser Lv.1 vs trooper: unchilled=50.7 vs chilled=68.45 (1.35x)."
+      "detail": "Built all 4 tower families (14 total), upgraded Lv.2 (6), 70% sell refund (160->195, +35g), Laser Lv.1 vs scout: unchilled=52 vs chilled=70.2 (1.35x)."
     },
     "REQ-03": {
       "passed": true,
-      "detail": "360ms traversal 1x=0.64 vs 2x=1.28 vs 4x=2.88 cells, 10-wave kills=112, goldEarned=2910."
+      "detail": "280ms equal-window traversal: 1x=0.60 vs 2x=1.28 (2.13x) vs 4x=1.92 (3.20x) cells; 10-wave kills=112, goldEarned=2910."
     },
     "REQ-04": {
       "passed": true,
@@ -23,7 +23,7 @@
     },
     "REQ-05": {
       "passed": true,
-      "detail": "Clean WebGL loop (playcanvas-webgl2, frameDelta=9), zero console/page errors; pre-Restart DEFEAT cleanup (sawActiveCombat=true, scene={\"towers\":1,\"enemies\":0,\"projectiles\":0,\"vfx\":0}) and Restart reset (wave=0/towers=0/lives=20/gold=260) verified."
+      "detail": "Clean WebGL loop (playcanvas-webgl2, frameDelta=4), zero console/page errors; pre-Restart DEFEAT cleanup (sawActiveCombat=true, scene={\"towers\":1,\"enemies\":0,\"projectiles\":0,\"vfx\":0}) and Restart reset (wave=0/towers=0/lives=20/gold=260) verified."
     }
   }
 }
