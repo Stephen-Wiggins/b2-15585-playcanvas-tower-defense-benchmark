@@ -1,6 +1,6 @@
 # BastionGrid 3D — PlayCanvas 2.25 Tower Defense Benchmark (B2)
 
-面向 **PlayCanvas `2.25.0`** 引擎的 3D 塔防工程开发题目与可复现参考实现：在 `12 × 9` 立体网格上构建动态 **A\*** 迷宫防线，协同部署四类炮塔并升级至 Lv.2 抵御 10 波敌军与 Wave 10 Boss。
+面向 **PlayCanvas `2.25.0`** 引擎的 3D 塔防工程开发题目与可复现参考实现：在 `12 × 9` 立体网格固定 20 格蜿蜒石板路线两侧构筑协同防线，部署四类炮塔并升级至 Lv.2 抵御 10 波敌军与 Wave 10 Boss。
 
 ## 目录结构
 - `01_spec/`：`original_prompt.md`（`REQ-01..REQ-05`）、`design_revisions.md`（设计改版记录）、`ai_dev_trace.md`（AI 开发轨迹）

@@ -11,11 +11,17 @@ import type {
   TargetPriority,
   TowerFamily
 } from '../types';
-import { checkPlacementPathSafety, findShortestPath, type GridCell } from './astar';
+import { type GridCell } from './astar';
 import { parseSeedFromUrl, SeededRng } from './rng';
 import { SynthAudio } from '../audio/SynthAudio';
 
 export const CONFIG = rawConfig as unknown as GameConfig;
+export const COMBAT_DAMAGE_SCALE = 1;
+
+export function getEffectiveTowerDamage(family: TowerFamily, level: number): number {
+  const idx = Math.max(0, Math.min(1, level - 1));
+  return Number((CONFIG.towers[family].levels[idx].damage * COMBAT_DAMAGE_SCALE).toFixed(2));
+}
 
 interface PendingSpawn {
   type: EnemyType;
@@ -35,11 +41,14 @@ export class GameEngine {
   private goldEarned = 0;
   private kills = 0;
   private leaked = 0;
+  private leakedByType: Partial<Record<EnemyType, number>> = {};
   private speed: 1 | 2 | 4 = 1;
   private autoWave = false;
   private paused = false;
 
   private selectedFamily: TowerFamily = 'rapid';
+  private buildArmed = true;
+  private explicitCardPick = false;
   private selectedTowerId: number | null = null;
   private hoverCell: [number, number] | null = null;
   private hoverCanBuild = false;
@@ -47,6 +56,7 @@ export class GameEngine {
 
   private towers: PlacedTower[] = [];
   private blocked = new Set<string>();
+  private roadKeys = new Set<string>(CONFIG.grid.fixedPath.map(([x, z]) => `${x},${z}`));
   private mainPath: GridCell[] = [];
 
   private enemies: ActiveEnemy[] = [];
@@ -60,7 +70,7 @@ export class GameEngine {
   private nextProjId = 1;
   private accumulator = 0;
 
-  private lastNotice = '就绪：悬停格子可预览 A* 路径改道与射程，按 [1-4] 选塔建防，[Space] 开启第 1 波。';
+  private lastNotice = '就绪：敌军沿固定石板路线推进（不可改道），请点击道路两侧空地建塔，[Space] 开启第 1 波。';
   private lastNoticeError = false;
 
   frameCount = 0;
@@ -85,9 +95,7 @@ export class GameEngine {
   }
 
   private recomputeMainPath(): void {
-    const { cols, rows, spawn, exit } = CONFIG.grid;
-    const p = findShortestPath(cols, rows, this.blocked, spawn, exit);
-    this.mainPath = p ?? [spawn, exit];
+    this.mainPath = CONFIG.grid.fixedPath.map(([x, z]): GridCell => [x, z]);
   }
 
   private setNotice(text: string, isError = false): void {
@@ -95,10 +103,32 @@ export class GameEngine {
     this.lastNoticeError = isError;
   }
 
-  setSelectedFamily(family: TowerFamily): void {
+  setSelectedFamily(family: TowerFamily, fromCardClick = false): void {
+    if (fromCardClick && this.selectedTowerId === null && this.buildArmed && this.explicitCardPick && this.selectedFamily === family) {
+      this.buildArmed = false;
+      this.hoverCanBuild = false;
+      this.previewPath = null;
+      this.setNotice('已退出建造选中 · 点击下方炮塔卡可重新建造');
+      return;
+    }
     this.selectedFamily = family;
+    this.buildArmed = true;
+    if (fromCardClick) {
+      this.explicitCardPick = true;
+    }
     if (this.hoverCell) {
       this.setHoverCell(this.hoverCell[0], this.hoverCell[1]);
+    }
+  }
+
+  cancelSelection(): void {
+    const hadAny = this.selectedTowerId !== null || this.buildArmed;
+    this.selectedTowerId = null;
+    this.buildArmed = false;
+    this.hoverCanBuild = false;
+    this.previewPath = null;
+    if (hadAny) {
+      this.setNotice('已取消选中');
     }
   }
 
@@ -124,24 +154,17 @@ export class GameEngine {
 
     const [gx, gz] = cell;
     this.hoverCell = [gx, gz];
-    const { cols, rows, spawn, exit } = CONFIG.grid;
+    const { spawn, exit } = CONFIG.grid;
     const key = `${gx},${gz}`;
     const isEndpoint = (gx === spawn[0] && gz === spawn[1]) || (gx === exit[0] && gz === exit[1]);
 
-    if (isEndpoint || this.blocked.has(key) || this.cellHasTower(gx, gz)) {
+    if (isEndpoint || this.roadKeys.has(key) || this.blocked.has(key) || this.cellHasTower(gx, gz) || !this.buildArmed) {
       this.hoverCanBuild = false;
       this.previewPath = null;
       return;
     }
 
-    const enemyCells: GridCell[] = this.enemies.map((e) => [Math.floor(e.x), Math.floor(e.z)]);
-    const candPath = checkPlacementPathSafety(cols, rows, this.getBlockedSet(), [gx, gz], spawn, exit, enemyCells);
-    if (!candPath) {
-      this.hoverCanBuild = false;
-      this.previewPath = null;
-      return;
-    }
-    this.previewPath = candPath;
+    this.previewPath = null;
     this.hoverCanBuild = this.gold >= CONFIG.towers[this.selectedFamily].cost && !this.isEnded();
   }
 
@@ -149,6 +172,9 @@ export class GameEngine {
     const t = this.towers.find((x) => x.id === towerId);
     if (!t) return false;
     t.targetPriority = priority;
+    const spec = CONFIG.towers[t.family];
+    const best = this.pickTargetForTower(t, spec.levels[t.level - 1].range);
+    t.targetEnemyId = best ? best.id : null;
     const labels: Record<TargetPriority, string> = {
       first: '先锋优先',
       strongest: '最高血量',
@@ -174,10 +200,6 @@ export class GameEngine {
     this.setNotice(this.paused ? '已暂停' : '继续推演');
   }
 
-  private getBlockedSet(): Set<string> {
-    return new Set(this.blocked);
-  }
-
   cellHasTower(gx: number, gz: number): PlacedTower | undefined {
     return this.towers.find((t) => t.gx === gx && t.gz === gz);
   }
@@ -193,8 +215,18 @@ export class GameEngine {
     if (existing) {
       this.selectedTowerId = existing.id;
       const spec = CONFIG.towers[existing.family];
-      this.setNotice(`选中 #${existing.id} ${spec.label} (Lv.${existing.level})，可升级、改策略或 70% 折价拆除。`);
+      this.setNotice(`选中 #${existing.id} ${spec.label} (Lv.${existing.level})，可升级、改策略、拆除或按 [Esc]/右键取消。`);
       return { action: 'select', ok: true };
+    }
+
+    if (!this.buildArmed) {
+      if (this.selectedTowerId !== null) {
+        this.selectedTowerId = null;
+        this.setNotice('已取消选中炮塔');
+        return { action: 'deselect', ok: true };
+      }
+      this.setNotice('请先在下方选择要建造的炮塔 [1-4]');
+      return { action: 'no_build_mode', ok: false };
     }
 
     if (this.isEnded()) {
@@ -208,27 +240,17 @@ export class GameEngine {
       return { action: 'blocked_tile', ok: false };
     }
 
+    if (this.roadKeys.has(`${gx},${gz}`)) {
+      this.audio.playReject();
+      this.setNotice('敌军路线固定不可建造或改道 · 请在道路两侧空地建造炮塔！', true);
+      return { action: 'blocked_road', ok: false };
+    }
+
     const spec = CONFIG.towers[this.selectedFamily];
     if (this.gold < spec.cost) {
       this.audio.playReject();
-      this.setNotice(`金币不足：建造 ${spec.label} 需要 ${spec.cost}g（当前 ${this.gold}g）`, true);
+      this.setNotice(`还差 ${spec.cost - this.gold} 金币：建造 ${spec.label} 需 ${spec.cost}g`, true);
       return { action: 'no_gold', ok: false };
-    }
-
-    const enemyCells: GridCell[] = this.enemies.map((e) => [Math.floor(e.x), Math.floor(e.z)]);
-    const newMainPath = checkPlacementPathSafety(
-      cols,
-      rows,
-      this.getBlockedSet(),
-      [gx, gz],
-      spawn,
-      exit,
-      enemyCells
-    );
-    if (!newMainPath) {
-      this.audio.playReject();
-      this.setNotice(`无法在 (${gx},${gz}) 建塔：会完全堵死通行路径！金币未扣除。`, true);
-      return { action: 'blocked_path', ok: false };
     }
 
     this.blocked.add(`${gx},${gz}`);
@@ -250,11 +272,9 @@ export class GameEngine {
     };
     this.towers.push(tower);
     this.selectedTowerId = tower.id;
-    this.mainPath = newMainPath;
-    this.rerouteActiveEnemies();
     if (this.hoverCell) this.setHoverCell(this.hoverCell);
     this.audio.playBuild();
-    this.setNotice(`已建造 ${spec.label} 于 (${gx},${gz})，A* 路径已更新为 ${this.mainPath.length} 步。`);
+    this.setNotice(`已建造 ${spec.label} 于 (${gx},${gz})（固定路线保持 ${this.mainPath.length} 格不变）。`);
     return { action: 'build', ok: true };
   }
 
@@ -270,7 +290,7 @@ export class GameEngine {
     const spec = CONFIG.towers[t.family];
     if (this.gold < spec.upgradeCost) {
       this.audio.playReject();
-      this.setNotice(`金币不足：升级需 ${spec.upgradeCost}g（当前 ${this.gold}g）`, true);
+      this.setNotice(`还差 ${spec.upgradeCost - this.gold} 金币：升级需 ${spec.upgradeCost}g`, true);
       return false;
     }
     this.gold -= spec.upgradeCost;
@@ -292,25 +312,10 @@ export class GameEngine {
     this.blocked.delete(`${t.gx},${t.gz}`);
     this.gold += refund;
     this.selectedTowerId = null;
-    this.recomputeMainPath();
-    this.rerouteActiveEnemies();
     if (this.hoverCell) this.setHoverCell(this.hoverCell);
     this.audio.playSell();
-    this.setNotice(`已拆除 #${t.id}，按 70% 折价返还 ${refund}g，路径已重算。`);
+    this.setNotice(`已拆除 #${t.id}，按 70% 折价返还 ${refund}g。`);
     return refund;
-  }
-
-  private rerouteActiveEnemies(): void {
-    const { cols, rows, exit } = CONFIG.grid;
-    for (const enemy of this.enemies) {
-      const cx = Math.max(0, Math.min(cols - 1, Math.floor(enemy.x)));
-      const cz = Math.max(0, Math.min(rows - 1, Math.floor(enemy.z)));
-      const newPath = findShortestPath(cols, rows, this.blocked, [cx, cz], exit);
-      if (newPath && newPath.length > 0) {
-        enemy.path = newPath;
-        enemy.pathIndex = newPath.length > 1 ? 1 : 0;
-      }
-    }
   }
 
   startNextWave(): boolean {
@@ -325,9 +330,29 @@ export class GameEngine {
     this.phase = 'wave';
     this.spawnQueue = [];
     const waveDef = CONFIG.waves[this.wave - 1];
-    for (const g of waveDef.groups) {
+    // Enforce clean spatial headway so heavy siege units never overlap at the gate/first bend
+    // and faster pursuing groups wait before catching slower tanks.
+    const minIntervalByType: Record<EnemyType, number> = {
+      scout: 0.52,
+      sprinter: 0.46,
+      trooper: 0.62,
+      armored: 1.08,
+      shielded: 0.68,
+      golem: 1.24,
+      boss: 1.6
+    };
+    for (let gi = 0; gi < waveDef.groups.length; gi++) {
+      const g = waveDef.groups[gi];
+      if (gi > 0 && this.spawnQueue.length > 0) {
+        const prevType = waveDef.groups[gi - 1].type;
+        const prevSpeed = CONFIG.enemies[prevType].speed;
+        const nextSpeed = CONFIG.enemies[g.type].speed;
+        const groupGap = nextSpeed > prevSpeed + 0.35 ? 2.1 : 0.85;
+        this.spawnQueue[this.spawnQueue.length - 1].wait += groupGap;
+      }
+      const interval = Math.max(g.interval, minIntervalByType[g.type]);
       for (let i = 0; i < g.count; i++) {
-        this.spawnQueue.push({ type: g.type, wait: g.interval });
+        this.spawnQueue.push({ type: g.type, wait: interval });
       }
     }
     this.spawnTimer = 0.05;
@@ -365,7 +390,10 @@ export class GameEngine {
     this.goldEarned = 0;
     this.kills = 0;
     this.leaked = 0;
+    this.leakedByType = {};
     this.paused = false;
+    this.buildArmed = true;
+    this.explicitCardPick = false;
     this.selectedTowerId = null;
     this.hoverCell = null;
     this.hoverCanBuild = false;
@@ -390,7 +418,7 @@ export class GameEngine {
       if (t.recoil > 0) t.recoil = Math.max(0, t.recoil - realDt * 6);
     }
     if (this.paused || this.isEnded()) return;
-    const clamped = Math.min(realDt, 0.08);
+    const clamped = Math.min(realDt, 0.25);
     const simTime = clamped * this.speed;
     this.accumulator += simTime;
 
@@ -456,6 +484,7 @@ export class GameEngine {
       radius: spec.radius,
       yaw: Math.PI / 2,
       chillTimer: 0,
+      hitFlash: 0,
       slowFactor: 1,
       path,
       pathIndex: path.length > 1 ? 1 : 0
@@ -465,6 +494,9 @@ export class GameEngine {
   private updateEnemies(dt: number): void {
     for (let i = this.enemies.length - 1; i >= 0; i--) {
       const e = this.enemies[i];
+      if (e.hitFlash > 0) {
+        e.hitFlash = Math.max(0, e.hitFlash - dt);
+      }
       if (e.chillTimer > 0) {
         e.chillTimer = Math.max(0, e.chillTimer - dt);
         if (e.chillTimer === 0) e.slowFactor = 1;
@@ -498,6 +530,7 @@ export class GameEngine {
       if (e.pathIndex >= e.path.length) {
         this.lives = Math.max(0, this.lives - e.livesCost);
         this.leaked += 1;
+        this.leakedByType[e.type] = (this.leakedByType[e.type] ?? 0) + 1;
         this.enemies.splice(i, 1);
         if (this.lives <= 0) {
           this.finishTerminalPhase('defeat');
@@ -521,6 +554,7 @@ export class GameEngine {
     const dmg = Math.max(1, rawDamage * chilledMult * armorMult);
     const hpBefore = Number(enemy.hp.toFixed(2));
     enemy.hp -= dmg;
+    enemy.hitFlash = 0.085;
 
     if (sourceTowerId !== undefined) {
       const tower = this.towers.find((t) => t.id === sourceTowerId);
@@ -554,6 +588,24 @@ export class GameEngine {
     return frostBias + e.pathIndex * 100 - Math.hypot(e.x - (e.path[e.pathIndex]?.[0] ?? e.x), e.z - (e.path[e.pathIndex]?.[1] ?? e.z));
   }
 
+  private pickTargetForTower(t: PlacedTower, range: number): ActiveEnemy | null {
+    const tx = t.gx + 0.5;
+    const tz = t.gz + 0.5;
+    let best: ActiveEnemy | null = null;
+    let bestScore = -Infinity;
+    for (const e of this.enemies) {
+      if (e.hp <= 0) continue;
+      if (Math.hypot(e.x - tx, e.z - tz) <= range) {
+        const score = this.scoreTarget(e, tx, tz, t.targetPriority, t.family);
+        if (score > bestScore) {
+          bestScore = score;
+          best = e;
+        }
+      }
+    }
+    return best;
+  }
+
   private updateTowers(dt: number): void {
     for (const t of this.towers) {
       t.cooldown = Math.max(0, t.cooldown - dt);
@@ -562,20 +614,8 @@ export class GameEngine {
       const tx = t.gx + 0.5;
       const tz = t.gz + 0.5;
 
-      let best: ActiveEnemy | null = null;
-      let bestScore = -Infinity;
-      for (const e of this.enemies) {
-        if (e.hp <= 0) continue;
-        const d = Math.hypot(e.x - tx, e.z - tz);
-        if (d <= lvl.range) {
-          const score = this.scoreTarget(e, tx, tz, t.targetPriority, t.family);
-          if (score > bestScore) {
-            bestScore = score;
-            best = e;
-          }
-        }
-      }
-
+      const best = this.pickTargetForTower(t, lvl.range);
+      t.targetEnemyId = best ? best.id : null;
       if (!best) continue;
       t.yaw = Math.atan2(best.x - tx, best.z - tz);
       if (t.cooldown > 0) continue;
@@ -584,8 +624,9 @@ export class GameEngine {
       t.recoil = 1;
       this.audio.playShot(t.family);
 
+      const effectiveDmg = getEffectiveTowerDamage(t.family, t.level);
       if (t.family === 'laser') {
-        this.applyDamage(best, lvl.damage, true, t.family, t.level, t.id);
+        this.applyDamage(best, effectiveDmg, true, t.family, t.level, t.id);
         this.visualEvents.push({ kind: 'laser', fromX: tx, fromZ: tz, toX: best.x, toZ: best.z, color: spec.color });
       } else if (t.family === 'frost') {
         const aoe = lvl.aoeRadius ?? 1.6;
@@ -594,7 +635,7 @@ export class GameEngine {
           if (Math.hypot(e.x - tx, e.z - tz) <= lvl.range + 0.25 && Math.hypot(e.x - best.x, e.z - best.z) <= aoe) {
             e.chillTimer = Math.max(e.chillTimer, lvl.slowDuration ?? 2.6);
             e.slowFactor = Math.min(e.slowFactor, lvl.slowFactor ?? 0.48);
-            this.applyDamage(e, lvl.damage, false, t.family, t.level, t.id);
+            this.applyDamage(e, effectiveDmg, false, t.family, t.level, t.id);
           }
         }
         this.visualEvents.push({ kind: 'frost', fromX: tx, fromZ: tz, toX: best.x, toZ: best.z, radius: aoe, color: spec.color });
@@ -609,7 +650,7 @@ export class GameEngine {
           yOffset: 0.7,
           targetId: best.id,
           sourceTowerId: t.id,
-          damage: lvl.damage,
+          damage: effectiveDmg,
           speed: lvl.projectileSpeed ?? 15,
           splashRadius: lvl.splashRadius ?? 0,
           synergyChill: spec.synergyChill,
@@ -647,6 +688,7 @@ export class GameEngine {
           this.visualEvents.push({ kind: 'splash', fromX: target.x, fromZ: target.z, toX: target.x, toZ: target.z, radius: p.splashRadius, color: p.color });
         } else {
           this.applyDamage(target, p.damage, p.synergyChill, 'rapid', p.towerLevel, p.sourceTowerId);
+          this.visualEvents.push({ kind: 'impact', fromX: target.x, fromZ: target.z, toX: target.x, toZ: target.z, color: p.color });
         }
         this.projectiles.splice(i, 1);
       } else {
@@ -668,6 +710,7 @@ export class GameEngine {
         this.kills += 1;
         this.gold += e.reward;
         this.goldEarned += e.reward;
+        this.visualEvents.push({ kind: 'kill', fromX: e.x, fromZ: e.z, toX: e.x, toZ: e.z, radius: e.radius, color: CONFIG.enemies[e.type].color });
         this.enemies.splice(i, 1);
       }
     }
@@ -678,10 +721,26 @@ export class GameEngine {
   }
 
   private formatUpcomingWave(): string {
-    const nextIdx = Math.min(CONFIG.waves.length - 1, this.phase === 'wave' ? this.wave - 1 : this.wave);
+    const ENEMY_ZH: Record<EnemyType, string> = {
+      scout: '侦察兵',
+      sprinter: '疾跑兵',
+      trooper: '突击步兵',
+      armored: '重甲狂徒',
+      shielded: '护盾无人机',
+      golem: '攻城魔像',
+      boss: '无畏领主'
+    };
+    if (this.phase === 'victory' || this.phase === 'defeat') {
+      return `战斗结束 · 共 ${this.wave}/${CONFIG.waves.length} 波`;
+    }
+    if (this.phase === 'wave') {
+      const rem = this.enemies.length + this.spawnQueue.length;
+      return `第 ${this.wave}/${CONFIG.waves.length} 波交战中 · 剩余 ${rem} 敌`;
+    }
+    const nextIdx = Math.min(CONFIG.waves.length - 1, this.wave);
     const w = CONFIG.waves[nextIdx];
-    const desc = w.groups.map((g) => `${g.count}x ${CONFIG.enemies[g.type].name}`).join(' + ');
-    return `W${w.wave}: ${desc}`;
+    const desc = w.groups.map((g) => `${ENEMY_ZH[g.type]} ×${g.count}`).join(' + ');
+    return `准备第 ${w.wave}/${CONFIG.waves.length} 波 · ${desc}`;
   }
 
   getState(): GameStateSnapshot {
@@ -697,11 +756,13 @@ export class GameEngine {
       goldEarned: this.goldEarned,
       kills: this.kills,
       leaked: this.leaked,
+      leakedByType: { ...this.leakedByType },
       score: this.kills * 25 + this.lives * 50 + this.gold,
       speed: this.speed,
       autoWave: this.autoWave,
       paused: this.paused,
       selectedFamily: this.selectedFamily,
+      buildArmed: this.buildArmed,
       selectedTowerId: this.selectedTowerId,
       hoverCell: this.hoverCell,
       hoverCanBuild: this.hoverCanBuild,
@@ -718,6 +779,7 @@ export class GameEngine {
         totalSpent: t.totalSpent,
         totalDamage: Math.round(t.totalDamage),
         kills: t.kills,
+        targetEnemyId: t.targetEnemyId ?? null,
         yaw: Number(t.yaw.toFixed(3)),
         recoil: Number(t.recoil.toFixed(3))
       })),
@@ -730,6 +792,7 @@ export class GameEngine {
         hp: Math.ceil(e.hp),
         maxHp: e.maxHp,
         chilled: e.chillTimer > 0,
+        hitFlash: e.hitFlash > 0,
         path: e.path.map((c): [number, number] => [c[0], c[1]])
       })),
       path: this.mainPath.map((c): [number, number] => [c[0], c[1]]),

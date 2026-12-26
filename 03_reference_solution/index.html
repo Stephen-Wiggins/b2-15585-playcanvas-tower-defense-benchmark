@@ -4,22 +4,20 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <link rel="icon" href="data:," />
-    <title>BastionGrid 3D — PlayCanvas 2.25 Tower Defense</title>
+    <title>BastionGrid 3D — 浮空要塞塔防</title>
   </head>
   <body>
     <div id="app">
       <header class="hud-top">
         <div class="brand">
-          <span class="badge">PLAYCANVAS 2.25</span>
           <strong>BastionGrid 3D</strong>
-          <span id="seed-badge" class="pill muted">seed: 20261226</span>
+          <span id="seed-badge" class="hidden-meta">seed: 20261226</span>
         </div>
         <div class="stats-bar">
-          <div class="stat"><span class="k">Wave</span><strong id="stat-wave">0 / 10</strong></div>
-          <div class="stat"><span class="k">Lives</span><strong id="stat-lives">20 / 20</strong></div>
-          <div class="stat"><span class="k">Gold</span><strong id="stat-gold">260</strong></div>
-          <div class="stat"><span class="k">Kills</span><strong id="stat-kills">0</strong></div>
-          <div class="stat"><span class="k">Path</span><strong id="stat-path">12</strong></div>
+          <div class="stat stat-lives"><span class="k">生命</span><strong id="stat-lives">20 / 20</strong></div>
+          <div class="stat stat-gold"><span class="k">金币</span><strong id="stat-gold">260</strong></div>
+          <div class="stat stat-kills"><span class="k">击杀</span><strong id="stat-kills">0</strong></div>
+          <div class="stat stat-path"><span class="k">路长</span><strong id="stat-path">20</strong></div>
         </div>
         <div class="controls-bar">
           <div class="speed-group" role="group" aria-label="Simulation speed">
@@ -27,39 +25,96 @@
             <button id="btn-speed-2" class="btn speed" data-speed="2">2x</button>
             <button id="btn-speed-4" class="btn speed" data-speed="4">4x</button>
           </div>
-          <button id="btn-wave" class="btn primary">Start Wave</button>
-          <button id="btn-autowave" class="btn" aria-pressed="false">Auto: OFF</button>
-          <button id="btn-cam-reset" class="btn" title="Reset Camera (C)">Cam</button>
-          <button id="btn-mute" class="btn" aria-pressed="false">Audio: ON</button>
-          <button id="btn-restart" class="btn danger">Restart</button>
+          <button id="btn-wave" class="btn primary">开始波次 <span class="btn-hk">[Space]</span></button>
+          <button id="btn-autowave" class="btn" aria-pressed="false">自动: 关</button>
+          <button id="btn-cam-reset" class="btn" title="重置视角 (C)">视角</button>
+          <button id="btn-guide" class="btn" title="玩法攻略与兵种图鉴">图鉴</button>
+          <button id="btn-help" class="btn btn-icon" title="操作快捷键">?</button>
+          <button id="btn-mute" class="btn" aria-pressed="false">音效: 开</button>
+          <button id="btn-restart" class="btn danger">重开</button>
         </div>
       </header>
 
       <main class="stage-wrap">
         <canvas id="game-canvas"></canvas>
-        <div id="wave-preview" class="wave-floating">W1: 6x Scout</div>
-        <div id="toast" class="toast hidden" role="status"></div>
 
-        <aside class="inspector" id="inspector-panel">
-          <h3>Tactical Inspector</h3>
-          <div id="inspector-body" class="inspector-body">
-            <p class="hint">悬停网格实时预览 A* 路径与射程；右键拖拽旋转视角，滚轮缩放，禁止完全封死路径。</p>
+        <div class="stage-top-left">
+          <div id="wave-preview" class="wave-floating">准备第 1/10 波 · 侦察兵 ×6</div>
+          <div id="toast" class="toast hidden" role="status"></div>
+        </div>
+
+        <div id="boss-banner" class="boss-banner hidden" role="status">
+          <span class="boss-tag">BOSS 无畏领主 · 护甲 35%</span>
+          <div class="boss-track"><div id="boss-hp-fill" class="boss-fill"></div></div>
+          <strong id="boss-hp-text">1250 / 1250</strong>
+        </div>
+
+        <div id="spawn-anchor" class="world-anchor spawn-anchor">敌军入口</div>
+        <div id="exit-anchor" class="world-anchor exit-anchor">核心 ♥ 20</div>
+        <div id="gold-popups" class="gold-popups"></div>
+        <div id="upgrade-badges" class="gold-popups"></div>
+        <div id="demo-spot-callout" class="demo-spot-callout hidden" role="status">点道路两侧高亮石格建塔 · 路线固定 20 格</div>
+        <div id="selected-tower-tag" class="selected-tower-tag hidden" role="status"></div>
+        <div id="hover-badge" class="hover-badge hidden" role="status"></div>
+        <div id="world-toast" class="world-toast hidden" role="status"></div>
+        <div id="cam-help-popover" class="cam-controls-chip hidden">右键旋转视角 · Shift+拖拽平移 · 滚轮缩放 · [1-4] 选塔 · [U] 升级 · [X] 拆除 · [R] 重开</div>
+
+        <div id="enemy-debut" class="enemy-debut hidden" role="status"></div>
+        <div id="howto-strip" class="howto-strip">
+          <span><b>防守目标</b> 守住右侧核心，撑过 10 波 · 敌军沿固定石道行进，请在道路两侧高台布防</span>
+        </div>
+        <div id="wave-ready-callout" class="wave-ready-callout hidden">炮塔会自动攻击 · 点右上角<b>「开始波次」</b>迎战第 1 波！</div>
+
+        <div id="guide-modal" class="modal hidden" role="dialog" aria-modal="true">
+          <div class="modal-card guide-card">
+            <div class="modal-kicker">BASTIONGRID 3D · 战术图鉴</div>
+            <h2>3 步快速上手 & 兵种克制</h2>
+            <div class="guide-steps">
+              <div><b>① 固定路线布防</b>：敌军严格沿深色固定石板道路从左城门行进至右侧核心（路线不可更改）；请在道路两侧亮色格位建塔交叉火力拦截。</div>
+              <div><b>② +35% 破冰暴击</b>：用<b>低温冰塔</b>覆盖拐角使敌军减速，再由<b>棱镜激光</b>或<b>重型迫击炮</b>输出，伤害额外提升 +35%。</div>
+              <div><b>③ 升级与索敌</b>：选中炮塔可升 Lv.2、70% 折价拆除，并切换「先锋 / 最强 / 残血 / 最近」索敌策略。</div>
+            </div>
+            <div class="guide-grid">
+              <div class="guide-col">
+                <h3>防御塔一览</h3>
+                <ul>
+                  <li><b>[1] 速射机炮 (50g)</b>：单体高射速，清理侦察兵/疾跑兵。</li>
+                  <li><b>[2] 棱镜激光 (75g)</b>：远程穿透高单伤，对冰冻目标 <b>+35%</b>。</li>
+                  <li><b>[3] 低温冰塔 (65g)</b>：范围减速 + 挂易伤印记，核心辅助。</li>
+                  <li><b>[4] 重型迫击炮 (85g)</b>：抛物线范围溅射，对冰冻目标 <b>+35%</b>。</li>
+                </ul>
+              </div>
+              <div class="guide-col">
+                <h3>敌军兵种图鉴</h3>
+                <ul>
+                  <li><b>侦察兵 / 疾跑兵</b>：轻型高速单位，用速射塔沿拐角交叉火力拦截。</li>
+                  <li><b>突击步兵 / 重甲狂徒</b>：持盾步兵与履带战车，护甲高需激光点杀。</li>
+                  <li><b>护盾无人机</b>：双翼能量护盾中速飞艇，迫击/激光破防。</li>
+                  <li><b>攻城魔像 / 无畏领主</b>：高血量首领，必配冰塔+Lv.2 激光集火。</li>
+                </ul>
+              </div>
+            </div>
+            <button id="btn-close-guide" class="btn primary">知道了，返回战场</button>
           </div>
-        </aside>
+        </div>
 
         <div id="end-modal" class="modal hidden" role="dialog" aria-modal="true">
           <div class="modal-card">
-            <h2 id="end-title">VICTORY</h2>
-            <p id="end-subtitle">10 waves cleared.</p>
-            <div class="end-metrics">
-              <div><span>Wave</span><strong id="end-wave">10 / 10</strong></div>
-              <div><span>Lives</span><strong id="end-lives">20</strong></div>
-              <div><span>Kills</span><strong id="end-kills">0</strong></div>
-              <div><span>Gold Earned</span><strong id="end-gold">0</strong></div>
-              <div><span>Leaked</span><strong id="end-leaked">0</strong></div>
-              <div><span>Score</span><strong id="end-score">0</strong></div>
+            <div id="end-title" class="modal-kicker">VICTORY</div>
+            <h2 id="end-headline">防守成功</h2>
+            <p id="end-subtitle">守住 10 波 · 零漏怪</p>
+            <div class="end-hero-score">
+              <span>最终战术评分</span>
+              <strong id="end-score">0</strong>
             </div>
-            <button id="btn-end-restart" class="btn primary">Play Again (Restart)</button>
+            <div class="end-metrics">
+              <div><span>波次</span><strong id="end-wave">10 / 10</strong></div>
+              <div><span>剩余生命</span><strong id="end-lives">20</strong></div>
+              <div><span>累计击杀</span><strong id="end-kills">0</strong></div>
+              <div><span>累计收益</span><strong id="end-gold">0</strong></div>
+              <div><span>漏怪</span><strong id="end-leaked">0</strong></div>
+            </div>
+            <button id="btn-end-restart" class="btn primary">再来一局</button>
           </div>
         </div>
       </main>
@@ -67,23 +122,66 @@
       <footer class="hud-bottom">
         <div class="tower-palette" id="tower-palette">
           <button class="tower-card active" data-family="rapid">
-            <span class="hk">[1]</span>
-            <div class="tc-main"><strong>Rapid Autocannon</strong><small>50g · 高频动能压制</small></div>
+            <span class="tc-icon" style="--tc-color:#38bdf8">
+              <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.9">
+                <rect x="3" y="8" width="11" height="9" rx="2" fill="rgba(56,189,248,0.18)" />
+                <path d="M14 10.5h8M14 14.5h8" stroke-linecap="round" stroke-width="2.2" />
+                <rect x="5" y="17" width="8" height="3" rx="1" />
+              </svg>
+            </span>
+            <div class="tc-main">
+              <div class="tc-top"><strong>速射机炮</strong><span class="tc-cost">50g</span></div>
+              <div class="tc-sub"><span class="hk">[1]</span><small>连射压制</small></div>
+            </div>
           </button>
           <button class="tower-card" data-family="laser">
-            <span class="hk">[2]</span>
-            <div class="tc-main"><strong>Prism Lance</strong><small>75g · 对冰冻目标 +35%</small></div>
+            <span class="tc-icon" style="--tc-color:#c084fc">
+              <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.9">
+                <polygon points="12,3 17,11 12,17 7,11" fill="rgba(192,132,252,0.22)" />
+                <path d="M6 20h12M8 20l2-5M16 20l-2-5" stroke-linecap="round" />
+                <circle cx="12" cy="10" r="1.4" fill="currentColor" />
+              </svg>
+            </span>
+            <div class="tc-main">
+              <div class="tc-top"><strong>棱镜激光</strong><span class="tc-cost">75g</span></div>
+              <div class="tc-sub"><span class="hk">[2]</span><small>破冰+35%</small></div>
+            </div>
           </button>
           <button class="tower-card" data-family="frost">
-            <span class="hk">[3]</span>
-            <div class="tc-main"><strong>Cryo Pylon</strong><small>65g · 范围减速 + 易伤</small></div>
+            <span class="tc-icon" style="--tc-color:#22d3ee">
+              <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.9">
+                <polygon points="12,2 15,9 12,16 9,9" fill="rgba(34,211,238,0.24)" />
+                <polygon points="5,8 10,11 9,15 4,13" />
+                <polygon points="19,8 14,11 15,15 20,13" />
+                <path d="M6 19h12" stroke-linecap="round" stroke-width="2" />
+              </svg>
+            </span>
+            <div class="tc-main">
+              <div class="tc-top"><strong>低温冰塔</strong><span class="tc-cost">65g</span></div>
+              <div class="tc-sub"><span class="hk">[3]</span><small>范围减速</small></div>
+            </div>
           </button>
           <button class="tower-card" data-family="splash">
-            <span class="hk">[4]</span>
-            <div class="tc-main"><strong>Mortar Bastion</strong><small>85g · 范围溅射(对冰冻+35%)</small></div>
+            <span class="tc-icon" style="--tc-color:#fb923c">
+              <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.9">
+                <rect x="4" y="15" width="13" height="5" rx="1.5" fill="rgba(251,146,60,0.22)" />
+                <path d="M8 15l7-9 4 3-7 8" stroke-linejoin="round" stroke-width="2.1" />
+                <circle cx="19" cy="5" r="2" fill="currentColor" />
+              </svg>
+            </span>
+            <div class="tc-main">
+              <div class="tc-top"><strong>重型迫击炮</strong><span class="tc-cost">85g</span></div>
+              <div class="tc-sub"><span class="hk">[4]</span><small>溅射重炮</small></div>
+            </div>
           </button>
+          <button id="btn-cancel-build" class="btn cancel-pill hidden" title="取消当前选择 [Esc / 右键]">✕ 取消</button>
         </div>
-        <div class="hotkeys-hint">[1-4] 选塔 · [Space] 开波 · [U] 升级 · [X] 卖塔 · [C] 相机 · [R] 重开</div>
+
+        <aside class="inspector-dock" id="inspector-panel">
+          <div id="inspector-body" class="inspector-body">
+            <span class="hint">悬停查看能否建塔和炮塔射程。深色石板路固定，禁止建塔；选中炮塔可升级、切换索敌或取消。</span>
+          </div>
+        </aside>
       </footer>
     </div>
     <script type="module" src="/src/main.ts"></script>

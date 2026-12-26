@@ -59,6 +59,7 @@ export interface GameConfig {
     spawn: [number, number];
     exit: [number, number];
     obstacles: [number, number][];
+    fixedPath: [number, number][];
   };
   economy: {
     startingGold: number;
@@ -84,6 +85,7 @@ export interface PlacedTower {
   yaw: number;
   recoil: number;
   kills: number;
+  targetEnemyId?: number | null;
 }
 
 export interface ActiveEnemy {
@@ -100,6 +102,7 @@ export interface ActiveEnemy {
   radius: number;
   yaw: number;
   chillTimer: number;
+  hitFlash: number;
   slowFactor: number;
   path: [number, number][];
   pathIndex: number;
@@ -126,7 +129,7 @@ export interface ActiveProjectile {
 }
 
 export interface ShotVisualEvent {
-  kind: 'laser' | 'frost' | 'splash' | 'muzzle';
+  kind: 'laser' | 'frost' | 'splash' | 'muzzle' | 'impact' | 'kill';
   fromX: number;
   fromZ: number;
   toX: number;
@@ -147,11 +150,13 @@ export interface GameStateSnapshot {
   goldEarned: number;
   kills: number;
   leaked: number;
+  leakedByType: Partial<Record<EnemyType, number>>;
   score: number;
   speed: 1 | 2 | 4;
   autoWave: boolean;
   paused: boolean;
   selectedFamily: TowerFamily;
+  buildArmed: boolean;
   selectedTowerId: number | null;
   hoverCell: [number, number] | null;
   hoverCanBuild: boolean;
@@ -168,6 +173,7 @@ export interface GameStateSnapshot {
     totalSpent: number;
     totalDamage: number;
     kills: number;
+    targetEnemyId: number | null;
     yaw: number;
     recoil: number;
   }>;
@@ -180,6 +186,7 @@ export interface GameStateSnapshot {
     hp: number;
     maxHp: number;
     chilled: boolean;
+    hitFlash: boolean;
     path: [number, number][];
   }>;
   path: [number, number][];

@@ -2,28 +2,28 @@
   "target": "03_reference_solution",
   "seed": "20261226",
   "strict": true,
-  "timestamp": "2026-12-26T07:47:29.990Z",
+  "timestamp": "2026-12-26T16:58:16.122Z",
   "all_passed": true,
   "requirements": {
     "REQ-01": {
       "passed": true,
-      "detail": "Main path rerouted 12->16; in-flight enemy #3 path updated live around (7,4); choke (10,4) rejected with gold intact (160g)."
+      "detail": "Fixed road stayed strictly immutable (20 cells) across flank builds/sells and active wave; road tile (5,4) and obstacle (2,1) rejected with gold intact (160g)."
     },
     "REQ-02": {
       "passed": true,
-      "detail": "Built all 4 tower families (14 total), upgraded Lv.2 (6), 70% sell refund (160->195, +35g), Laser Lv.1 vs trooper: unchilled=50.7 vs chilled=68.45 (1.35x)."
+      "detail": "Built all 4 tower families (14 total), upgraded Lv.2 (6), 70% sell refund (160->195, +35g), Laser Lv.1 vs scout: unchilled=19 vs chilled=25.65 (1.35x)."
     },
     "REQ-03": {
       "passed": true,
-      "detail": "300ms equal-window traversal: 1x=0.68 vs 2x=1.36 (2.00x) vs 4x=2.72 (4.00x) cells; 10-wave kills=112, goldEarned=2910."
+      "detail": "300ms equal-window traversal: 1x=0.60 vs 2x=1.24 (2.07x) vs 4x=2.28 (3.80x) cells; 10-wave kills=112, goldEarned=1428."
     },
     "REQ-04": {
       "passed": true,
-      "detail": "Verified VICTORY (wave 10, lives=20, kills=112, score=5475) and DEFEAT (lives=0, leaked=20, score=468) with all 6 modal DOM fields matching state."
+      "detail": "Verified VICTORY (wave 10, lives=20, kills=112, score=3958) and DEFEAT (lives=0, leaked=20, score=210) with all 6 modal DOM fields matching state."
     },
     "REQ-05": {
       "passed": true,
-      "detail": "Clean WebGL loop (playcanvas-webgl2, frameDelta=17), zero console/page errors; pre-Restart DEFEAT cleanup (sawActiveCombat=true, scene={\"towers\":1,\"enemies\":0,\"projectiles\":0,\"vfx\":0}) and Restart reset (wave=0/towers=0/lives=20/gold=260) verified."
+      "detail": "Clean WebGL loop (playcanvas-webgl2, frameDelta=5), zero console/page errors; pre-Restart DEFEAT cleanup (sawActiveCombat=true, scene={\"towers\":1,\"enemies\":0,\"projectiles\":0,\"vfx\":0}) and Restart reset (wave=0/towers=0/lives=20/gold=260) verified."
     }
   }
 }

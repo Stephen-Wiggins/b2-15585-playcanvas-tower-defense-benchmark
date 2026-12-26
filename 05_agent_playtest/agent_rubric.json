@@ -5,8 +5,8 @@
   "pass_criteria": [
     {
       "id": "RUBRIC-01",
-      "name": "Dynamic A* Reroute & Block Guard",
-      "condition": "Valid build increases A* pathLength; complete choke attempt fails with gold unchanged and lastNoticeError=true"
+      "name": "Fixed Immutable Route & Road/Obstacle Guard",
+      "condition": "20-cell fixedPath remains immutable across all tower builds/sells; road tile and obstacle build attempts fail with gold unchanged and lastNoticeError=true"
     },
     {
       "id": "RUBRIC-02",
@@ -30,7 +30,7 @@
     }
   ],
   "stage_targets": {
-    "wave_3_min_path_length": 14,
+    "fixed_path_length": 20,
     "wave_6_min_towers": 6,
     "wave_10_victory_min_lives": 1,
     "victory_min_score": 1500

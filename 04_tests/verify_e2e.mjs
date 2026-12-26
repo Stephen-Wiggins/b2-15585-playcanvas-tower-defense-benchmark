@@ -123,24 +123,32 @@ async function run() {
 
     const initialState = await getState();
     const startPathLen = initialState.pathLength;
+    const startPathJson = JSON.stringify(initialState.path);
     if (startPathLen < 12) {
       throw new Error(`Starter/broken pathLength=${startPathLen} (<12)`);
     }
 
     if (target === '03_reference_solution') {
-      // Hover (7,4) before placing to verify live hover ghost + preview A* path telemetry
-      const hoverPos = await page.evaluate(() => window.__GAME_DEBUG__.getGridCellScreenPos(7, 4));
+      // Hover flank pad (4,3) -> buildable, and hover locked road (5,4) -> non-buildable
+      const hoverPos = await page.evaluate(() => window.__GAME_DEBUG__.getGridCellScreenPos(4, 3));
       await page.mouse.move(hoverPos.x, hoverPos.y);
       await page.waitForTimeout(80);
       const hoverState = await getState();
-      if (!hoverState.hoverCell || !hoverState.hoverCanBuild || !hoverState.previewPath || hoverState.previewPath.length <= startPathLen) {
-        throw new Error(`Hover A* preview failed: ${JSON.stringify({ hoverCell: hoverState.hoverCell, canBuild: hoverState.hoverCanBuild, len: hoverState.previewPath?.length })}`);
+      if (!hoverState.hoverCell || !hoverState.hoverCanBuild || JSON.stringify(hoverState.path) !== startPathJson) {
+        throw new Error(`Hover flank preview failed: ${JSON.stringify({ hoverCell: hoverState.hoverCell, canBuild: hoverState.hoverCanBuild, len: hoverState.pathLength })}`);
+      }
+      const roadHoverPos = await page.evaluate(() => window.__GAME_DEBUG__.getGridCellScreenPos(5, 4));
+      await page.mouse.move(roadHoverPos.x, roadHoverPos.y);
+      await page.waitForTimeout(80);
+      const roadHoverState = await getState();
+      if (!roadHoverState.hoverCell || roadHoverState.hoverCanBuild) {
+        throw new Error(`Hover road rejection failed: ${JSON.stringify(roadHoverState.hoverCanBuild)}`);
       }
       await page.mouse.move(20, 20);
       await page.screenshot({ path: path.join(ROOT, 'docs/screenshots/01_title_and_grid.png') });
     }
 
-    // Test target priority switching on a built tower + verify obstacle rejection at (2,1)
+    // Test obstacle rejection at (2,1)
     const obsPos = await page.evaluate(() => window.__GAME_DEBUG__.getGridCellScreenPos(2, 1));
     await page.mouse.click(obsPos.x, obsPos.y);
     await page.waitForTimeout(60);
@@ -149,53 +157,76 @@ async function run() {
       throw new Error(`Obstacle (2,1) reject failed: ${JSON.stringify(afterObsClick.lastNotice)}`);
     }
 
-    // REQ-01 part 1: Build exit wing + switch target priority + verify choke rejection keeps gold intact
+    // REQ-01 part 1: Build flank wing + switch target priority + verify fixed road (5,4) rejection keeps gold & route intact
     await page.click('.tower-card[data-family="rapid"]');
-    await clickCell(11, 3);
+    await clickCell(10, 3);
     await page.click('.prio-btn[data-prio="strongest"]');
-    await clickCell(11, 5);
+    await clickCell(10, 5);
     const afterGateWalls = await getState();
-    const firstTower = afterGateWalls.towers.find((t) => t.gx === 11 && t.gz === 3);
+    const firstTower = afterGateWalls.towers.find((t) => t.gx === 10 && t.gz === 3);
     if (!firstTower || firstTower.targetPriority !== 'strongest') {
       throw new Error(`Target priority UI switch failed: ${JSON.stringify(firstTower)}`);
     }
-    const goldBeforeBlock = afterGateWalls.gold;
-    await clickCell(10, 4); // completely seals (11,4)
-    const afterBlockAttempt = await getState();
+    const goldBeforeRoadClick = afterGateWalls.gold;
+    await clickCell(5, 4); // fixed stone road tile MUST be rejected
+    const afterRoadAttempt = await getState();
     if (
-      afterBlockAttempt.towers.length !== 2 ||
-      afterBlockAttempt.gold !== goldBeforeBlock ||
-      !afterBlockAttempt.lastNoticeError
+      afterRoadAttempt.towers.length !== 2 ||
+      afterRoadAttempt.gold !== goldBeforeRoadClick ||
+      !afterRoadAttempt.lastNoticeError ||
+      JSON.stringify(afterRoadAttempt.path) !== startPathJson
     ) {
-      throw new Error(`REQ-01 block rejection failed: gold ${goldBeforeBlock}->${afterBlockAttempt.gold}, towers=${afterBlockAttempt.towers.length}`);
+      throw new Error(`REQ-01 road rejection failed: gold ${goldBeforeRoadClick}->${afterRoadAttempt.gold}, path=${afterRoadAttempt.pathLength}, towers=${afterRoadAttempt.towers.length}`);
     }
 
-    // REQ-02 sell preview: sell (11,5) for exact floor(0.7 * 50) = +35g -> 195g
-    await clickCell(11, 5);
+    // REQ-02 sell preview: sell (10,5) for exact floor(0.7 * 50) = +35g -> 195g
+    await clickCell(10, 5);
     await page.click('#btn-sell-tower');
     const afterSell = await getState();
-    const expectedSellGold = goldBeforeBlock + Math.floor(50 * 0.7);
-    if (afterSell.gold !== expectedSellGold || afterSell.towers.length !== 1) {
+    const expectedSellGold = goldBeforeRoadClick + Math.floor(50 * 0.7);
+    if (afterSell.gold !== expectedSellGold || afterSell.towers.length !== 1 || JSON.stringify(afterSell.path) !== startPathJson) {
       throw new Error(`REQ-02 sell refund mismatch: got ${afterSell.gold}, expected ${expectedSellGold}`);
     }
 
-    // REQ-03: Compare enemy traversal distance under 1x vs 2x vs 4x over identical 300ms wall-clock windows
+    // REQ-03: Compare enemy arc traversal distance along fixedPath under 1x vs 2x vs 4x over identical 300ms wall-clock windows
+    const arcPos = (pts, ex, ez) => {
+      let bestDist = Infinity;
+      let bestArc = 0;
+      let acc = 0;
+      for (let i = 0; i < pts.length - 1; i++) {
+        const ax = pts[i][0] + 0.5;
+        const az = pts[i][1] + 0.5;
+        const bx = pts[i + 1][0] + 0.5;
+        const bz = pts[i + 1][1] + 0.5;
+        const segLen = Math.hypot(bx - ax, bz - az) || 1;
+        const t = Math.max(0, Math.min(1, ((ex - ax) * (bx - ax) + (ez - az) * (bz - az)) / (segLen * segLen)));
+        const px = ax + t * (bx - ax);
+        const pz = az + t * (bz - az);
+        const d = Math.hypot(ex - px, ez - pz);
+        if (d < bestDist) {
+          bestDist = d;
+          bestArc = acc + t * segLen;
+        }
+        acc += segLen;
+      }
+      return bestArc;
+    };
     const speedWindowMs = 300;
     const measureSpeedWindow = async (btnId) => {
       await page.click(btnId);
       for (let attempt = 0; attempt < 4; attempt++) {
         let sA = await getState();
-        for (let k = 0; k < 25 && !sA.enemies.some((e) => e.x < 6.0); k++) {
+        for (let k = 0; k < 25 && !sA.enemies.some((e) => e.x < 9.0); k++) {
           await page.waitForTimeout(50);
           sA = await getState();
         }
-        const candidates = sA.enemies.filter((e) => e.x < 6.0);
+        const candidates = sA.enemies.filter((e) => e.x < 9.0);
         const target = candidates.at(-1) || sA.enemies[0];
         await page.waitForTimeout(speedWindowMs);
         const sB = await getState();
         const eB = target ? sB.enemies.find((e) => e.id === target.id) : null;
         if (target && eB && sB.frameCount > sA.frameCount) {
-          return Math.hypot(eB.x - target.x, eB.z - target.z);
+          return arcPos(initialState.path, eB.x, eB.z) - arcPos(initialState.path, target.x, target.z);
         }
       }
       return 0;
@@ -211,53 +242,52 @@ async function run() {
       throw new Error(`REQ-03 speed scaling failed: 1x=${prog1x.toFixed(3)}, 2x=${prog2x.toFixed(3)}, 4x=${prog4x.toFixed(3)}`);
     }
 
-    // Build Frost (65g) at (6,3) + Laser (75g) at (6,5) + Rapid (50g) at (7,4) IN-FLIGHT for live enemy reroute
+    // Build Frost (65g) at (4,3) + Laser (75g) at (4,4) + Rapid (50g) at (7,5) IN-FLIGHT and assert route NEVER changes
     await page.click('#btn-autowave');
     await page.click('#btn-speed-1');
     await page.click('.tower-card[data-family="frost"]');
-    await clickCell(6, 3);
+    await clickCell(4, 3);
     await page.click('.tower-card[data-family="laser"]');
-    await clickCell(6, 5);
-    let preReroute = await getState();
-    for (let k = 0; k < 50 && !preReroute.enemies.some((e) => e.x < 6.5); k++) {
+    await clickCell(4, 4);
+    let preBuild = await getState();
+    for (let k = 0; k < 40 && preBuild.enemies.length === 0; k++) {
       await page.waitForTimeout(60);
-      preReroute = await getState();
+      preBuild = await getState();
     }
-    const movingEnemy = preReroute.enemies.find((e) => e.x < 6.5);
-    if (!movingEnemy) throw new Error('REQ-01 no active enemy ahead of (7,4) for live reroute test');
+    const movingEnemy = preBuild.enemies[0];
+    if (!movingEnemy) throw new Error('REQ-01 no active enemy for immutable route verification');
     await page.click('.tower-card[data-family="rapid"]');
-    await clickCell(7, 4);
-    const postReroute = await getState();
-    const reroutedEnemy = postReroute.enemies.find((e) => e.id === movingEnemy.id);
+    await clickCell(7, 5);
+    const postBuild = await getState();
+    const sameEnemy = postBuild.enemies.find((e) => e.id === movingEnemy.id);
     if (
-      !reroutedEnemy ||
-      postReroute.pathLength <= startPathLen ||
-      JSON.stringify(reroutedEnemy.path) === JSON.stringify(movingEnemy.path) ||
-      reroutedEnemy.path.some(([px, pz]) => px === 7 && pz === 4)
+      postBuild.pathLength !== startPathLen ||
+      JSON.stringify(postBuild.path) !== startPathJson ||
+      (sameEnemy && JSON.stringify(sameEnemy.path) !== JSON.stringify(movingEnemy.path))
     ) {
-      throw new Error(`REQ-01 live enemy reroute failed: path=${postReroute.pathLength}, before=${JSON.stringify(movingEnemy.path)}, after=${JSON.stringify(reroutedEnemy?.path)}`);
+      throw new Error(`REQ-01 fixed route mutated after building flank towers: pathLen=${postBuild.pathLength}`);
     }
     await page.click('#btn-speed-4');
     reqResults['REQ-01'] = {
       passed: true,
-      detail: `Main path rerouted ${startPathLen}->${postReroute.pathLength}; in-flight enemy #${movingEnemy.id} path updated live around (7,4); choke (10,4) rejected with gold intact (${goldBeforeBlock}g).`
+      detail: `Fixed road stayed strictly immutable (${startPathLen} cells) across flank builds/sells and active wave; road tile (5,4) and obstacle (2,1) rejected with gold intact (${goldBeforeRoadClick}g).`
     };
 
-    // Build Splash tower + additional synergy towers + upgrade Lv.2 to finish REQ-02 & Victory
+    // Build Splash tower + additional synergy towers flanking S-curve + upgrade Lv.2 to finish REQ-02 & Victory
     const buildPlan = [
-      { family: 'frost', gx: 4, gz: 3, cost: 65 },
-      { family: 'splash', gx: 5, gz: 5, cost: 85 },
-      { family: 'laser', gx: 4, gz: 5, cost: 75 },
-      { family: 'splash', gx: 5, gz: 4, cost: 85 },
-      { family: 'laser', gx: 8, gz: 3, cost: 75 },
-      { family: 'frost', gx: 8, gz: 5, cost: 65 },
-      { family: 'laser', gx: 9, gz: 4, cost: 75 },
-      { family: 'splash', gx: 3, gz: 4, cost: 85 },
-      { family: 'rapid', gx: 7, gz: 3, cost: 50 },
-      { family: 'laser', gx: 7, gz: 5, cost: 75 }
+      { family: 'frost', gx: 6, gz: 5, cost: 65 },
+      { family: 'splash', gx: 3, gz: 3, cost: 85 },
+      { family: 'laser', gx: 3, gz: 4, cost: 75 },
+      { family: 'splash', gx: 7, gz: 4, cost: 85 },
+      { family: 'laser', gx: 8, gz: 5, cost: 75 },
+      { family: 'frost', gx: 6, gz: 3, cost: 65 },
+      { family: 'laser', gx: 8, gz: 4, cost: 75 },
+      { family: 'splash', gx: 6, gz: 4, cost: 85 },
+      { family: 'rapid', gx: 4, gz: 5, cost: 50 },
+      { family: 'laser', gx: 4, gz: 1, cost: 75 }
     ];
     let upgradedCount = 0;
-    const upgradeTargets = [[4, 5], [6, 5], [5, 5], [4, 3], [8, 3], [9, 4]];
+    const upgradeTargets = [[4, 4], [8, 5], [3, 3], [7, 4], [8, 4], [6, 4]];
 
     let planIdx = 0;
     let shotCaptured = false;
@@ -343,7 +373,7 @@ async function run() {
 
     reqResults['REQ-02'] = {
       passed: true,
-      detail: `Built all 4 tower families (${postWin.towers.length} total), upgraded Lv.2 (${upgradedCount}), 70% sell refund (${goldBeforeBlock}->${afterSell.gold}, +${expectedSellGold - goldBeforeBlock}g), Laser Lv.${pairedUnchilled.towerLevel} vs ${pairedUnchilled.enemyType}: unchilled=${pairedUnchilled.damageDealt} vs chilled=${pairedChilled.damageDealt} (${synergyRatio.toFixed(2)}x).`
+      detail: `Built all 4 tower families (${postWin.towers.length} total), upgraded Lv.2 (${upgradedCount}), 70% sell refund (${goldBeforeRoadClick}->${afterSell.gold}, +${expectedSellGold - goldBeforeRoadClick}g), Laser Lv.${pairedUnchilled.towerLevel} vs ${pairedUnchilled.enemyType}: unchilled=${pairedUnchilled.damageDealt} vs chilled=${pairedChilled.damageDealt} (${synergyRatio.toFixed(2)}x).`
     };
     reqResults['REQ-03'] = {
       passed: postWin.kills > 0 && postWin.goldEarned > 0,
@@ -400,6 +430,7 @@ async function run() {
       afterRestart.lives !== 20 ||
       afterRestart.gold !== 260 ||
       afterRestart.phase !== 'ready' ||
+      JSON.stringify(afterRestart.path) !== startPathJson ||
       afterRestart.enemies.length !== 0 ||
       afterRestart.projectileCount !== 0 ||
       afterRestart.sceneEntityCounts.towers !== 0 ||
@@ -433,7 +464,7 @@ async function run() {
     await defeatPage.goto(url, { waitUntil: 'networkidle' });
     await defeatPage.waitForTimeout(250);
     await defeatPage.click('.tower-card[data-family="rapid"]');
-    const rapidCell = await defeatPage.evaluate(() => window.__GAME_DEBUG__.getGridCellScreenPos(9, 3));
+    const rapidCell = await defeatPage.evaluate(() => window.__GAME_DEBUG__.getGridCellScreenPos(10, 3));
     await defeatPage.mouse.click(rapidCell.x, rapidCell.y);
     await defeatPage.click('#btn-speed-4');
     await defeatPage.click('#btn-autowave');
@@ -476,6 +507,7 @@ async function run() {
       defeatRestarted.lives !== 20 ||
       defeatRestarted.gold !== 260 ||
       defeatRestarted.towers.length !== 0 ||
+      JSON.stringify(defeatRestarted.path) !== startPathJson ||
       defeatRestarted.enemies.length !== 0 ||
       defeatRestarted.projectileCount !== 0 ||
       defeatRestarted.sceneEntityCounts.towers !== 0 ||
