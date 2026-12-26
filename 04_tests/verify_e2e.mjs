@@ -211,21 +211,22 @@ async function run() {
       }
       return bestArc;
     };
-    const speedWindowMs = 300;
+    const speedWindowMs = 500;
     const measureSpeedWindow = async (btnId) => {
       await page.click(btnId);
-      for (let attempt = 0; attempt < 4; attempt++) {
+      await waitForFrames(page, 2);
+      for (let attempt = 0; attempt < 5; attempt++) {
         let sA = await getState();
-        for (let k = 0; k < 25 && !sA.enemies.some((e) => e.x < 9.0); k++) {
+        for (let k = 0; k < 25 && !sA.enemies.some((e) => e.x < 9.5); k++) {
           await page.waitForTimeout(50);
           sA = await getState();
         }
-        const candidates = sA.enemies.filter((e) => e.x < 9.0);
+        const candidates = sA.enemies.filter((e) => e.x < 9.5);
         const target = candidates.at(-1) || sA.enemies[0];
         await page.waitForTimeout(speedWindowMs);
         const sB = await getState();
         const eB = target ? sB.enemies.find((e) => e.id === target.id) : null;
-        if (target && eB && sB.frameCount > sA.frameCount) {
+        if (target && eB && sB.frameCount - sA.frameCount >= 2) {
           return arcPos(initialState.path, eB.x, eB.z) - arcPos(initialState.path, target.x, target.z);
         }
       }
@@ -234,6 +235,13 @@ async function run() {
 
     await page.click('#btn-speed-1');
     await page.click('#btn-wave');
+    // Warm up first-enemy shader/mesh creation under software WebGL before timing 1x
+    for (let k = 0; k < 30; k++) {
+      const sWarm = await getState();
+      if (sWarm.enemies.length > 0) break;
+      await page.waitForTimeout(50);
+    }
+    await waitForFrames(page, 4);
     const prog1x = await measureSpeedWindow('#btn-speed-1');
     const prog2x = await measureSpeedWindow('#btn-speed-2');
     const prog4x = await measureSpeedWindow('#btn-speed-4');
