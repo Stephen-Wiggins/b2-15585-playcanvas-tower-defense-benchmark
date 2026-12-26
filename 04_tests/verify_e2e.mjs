@@ -120,81 +120,89 @@ async function run() {
       await page.screenshot({ path: path.join(ROOT, 'docs/screenshots/01_title_and_grid.png') });
     }
 
-    // REQ-01: Build valid rerouting towers near exit & verify complete path block rejection
+    // REQ-01 part 1: Build exit wing + verify choke rejection keeps gold intact
     await page.click('.tower-card[data-family="rapid"]');
     await clickCell(11, 3);
     await clickCell(11, 5);
-    await clickCell(7, 4); // forces detour around center while leaving spawn lane clear for 1x/4x measurement
-    const afterDetour = await getState();
-    if (afterDetour.towers.length !== 3 || afterDetour.pathLength <= startPathLen) {
-      throw new Error(`REQ-01 detour failed: towers=${afterDetour.towers.length}, path=${afterDetour.pathLength} vs ${startPathLen}`);
-    }
-
-    // Try blocking (10, 4) which seals exit (11, 4) surrounded by (11,3) & (11,5)
-    const goldBeforeBlock = afterDetour.gold;
-    await clickCell(10, 4);
+    const afterGateWalls = await getState();
+    const goldBeforeBlock = afterGateWalls.gold;
+    await clickCell(10, 4); // completely seals (11,4)
     const afterBlockAttempt = await getState();
     if (
-      afterBlockAttempt.towers.length !== 3 ||
+      afterBlockAttempt.towers.length !== 2 ||
       afterBlockAttempt.gold !== goldBeforeBlock ||
       !afterBlockAttempt.lastNoticeError
     ) {
       throw new Error(`REQ-01 block rejection failed: gold ${goldBeforeBlock}->${afterBlockAttempt.gold}, towers=${afterBlockAttempt.towers.length}`);
     }
-    reqResults['REQ-01'] = {
-      passed: true,
-      detail: `Path rerouted ${startPathLen}->${afterDetour.pathLength}; blocking (10,4) rejected with gold intact (${goldBeforeBlock}g).`
-    };
 
-    // REQ-02: Build all 4 tower families, sell for exact floor(0.7 * cost), and upgrade a tower to Lv.2
-    await clickCell(11, 5); // select rapid tower (50g)
+    // REQ-02 sell preview: sell (11,5) for exact floor(0.7 * 50) = +35g -> 195g
+    await clickCell(11, 5);
     await page.click('#btn-sell-tower');
     const afterSell = await getState();
     const expectedSellGold = goldBeforeBlock + Math.floor(50 * 0.7);
-    if (afterSell.gold !== expectedSellGold || afterSell.towers.length !== 2) {
+    if (afterSell.gold !== expectedSellGold || afterSell.towers.length !== 1) {
       throw new Error(`REQ-02 sell refund mismatch: got ${afterSell.gold}, expected ${expectedSellGold}`);
     }
-    // Now gold = 145: build frost (65g) at (6,3) + laser (75g) at (6,5) so spawn lane x<2.1 is clear for 1x/4x check
+
+    // REQ-03: Compare enemy traversal distance under 1x vs 2x vs 4x in open lane before towers engage
+    const measureSpeedWindow = async (btnId) => {
+      await page.click(btnId);
+      let sA = await getState();
+      for (let k = 0; k < 25 && !sA.enemies.some((e) => e.x < 6.5); k++) {
+        await page.waitForTimeout(50);
+        sA = await getState();
+      }
+      const target = sA.enemies.find((e) => e.x < 6.5) || sA.enemies[0];
+      await page.waitForTimeout(280);
+      const sB = await getState();
+      const eB = target ? sB.enemies.find((e) => e.id === target.id) : null;
+      return target && eB ? Math.hypot(eB.x - target.x, eB.z - target.z) : 0;
+    };
+
+    await page.click('#btn-speed-1');
+    await page.click('#btn-wave');
+    const prog1x = await measureSpeedWindow('#btn-speed-1');
+    const prog2x = await measureSpeedWindow('#btn-speed-2');
+    const prog4x = await measureSpeedWindow('#btn-speed-4');
+
+    if (prog1x <= 0.15 || prog2x <= prog1x * 1.4 || prog4x <= prog2x * 1.4) {
+      throw new Error(`REQ-03 speed scaling failed: 1x=${prog1x.toFixed(3)}, 2x=${prog2x.toFixed(3)}, 4x=${prog4x.toFixed(3)}`);
+    }
+
+    // Build Frost (65g) at (6,3) + Laser (75g) at (6,5) + Rapid (50g) at (7,4) IN-FLIGHT for live enemy reroute
+    await page.click('#btn-autowave');
+    await page.click('#btn-speed-1');
     await page.click('.tower-card[data-family="frost"]');
     await clickCell(6, 3);
     await page.click('.tower-card[data-family="laser"]');
     await clickCell(6, 5);
-    const afterMix = await getState();
-    if (afterMix.towers.length < 4) {
-      throw new Error(`REQ-02 multi-family build failed: towers=${afterMix.towers.length}`);
+    let preReroute = await getState();
+    for (let k = 0; k < 50 && !preReroute.enemies.some((e) => e.x < 6.5); k++) {
+      await page.waitForTimeout(60);
+      preReroute = await getState();
     }
-
-    // REQ-03: Compare enemy traversal distance under 1x vs 4x on a concrete enemy before engagement
-    await page.click('#btn-speed-1');
-    await page.click('#btn-wave');
-    let t1a = await getState();
-    for (let k = 0; k < 25 && t1a.enemies.length === 0; k++) {
-      await page.waitForTimeout(80);
-      t1a = await getState();
+    const movingEnemy = preReroute.enemies.find((e) => e.x < 6.5);
+    if (!movingEnemy) throw new Error('REQ-01 no active enemy ahead of (7,4) for live reroute test');
+    await page.click('.tower-card[data-family="rapid"]');
+    await clickCell(7, 4);
+    const postReroute = await getState();
+    const reroutedEnemy = postReroute.enemies.find((e) => e.id === movingEnemy.id);
+    if (
+      !reroutedEnemy ||
+      postReroute.pathLength <= startPathLen ||
+      JSON.stringify(reroutedEnemy.path) === JSON.stringify(movingEnemy.path) ||
+      reroutedEnemy.path.some(([px, pz]) => px === 7 && pz === 4)
+    ) {
+      throw new Error(`REQ-01 live enemy reroute failed: path=${postReroute.pathLength}, before=${JSON.stringify(movingEnemy.path)}, after=${JSON.stringify(reroutedEnemy?.path)}`);
     }
-    const e1a = t1a.enemies[0];
-    await page.waitForTimeout(420);
-    const t1b = await getState();
-    const e1b = e1a ? t1b.enemies.find((e) => e.id === e1a.id) : null;
-    const prog1x = e1a && e1b ? Math.hypot(e1b.x - e1a.x, e1b.z - e1a.z) : 0;
-
     await page.click('#btn-speed-4');
-    await page.waitForTimeout(60);
-    const t4a = await getState();
-    const target4 = t4a.enemies.find((e) => e.x < 2.2) || t4a.enemies[0];
-    await page.waitForTimeout(420);
-    const t4b = await getState();
-    const e4b = target4 ? t4b.enemies.find((e) => e.id === target4.id) : null;
-    const prog4x = target4 && e4b
-      ? Math.hypot(e4b.x - target4.x, e4b.z - target4.z)
-      : t4b.kills > t4a.kills ? 4.0 : 0;
+    reqResults['REQ-01'] = {
+      passed: true,
+      detail: `Main path rerouted ${startPathLen}->${postReroute.pathLength}; in-flight enemy #${movingEnemy.id} path updated live around (7,4); choke (10,4) rejected with gold intact (${goldBeforeBlock}g).`
+    };
 
-    if (prog1x <= 0.15 || prog4x <= prog1x * 1.8) {
-      throw new Error(`REQ-03 4x speed check failed: prog1x=${prog1x.toFixed(3)}, prog4x=${prog4x.toFixed(3)}`);
-    }
-
-    // Build Splash tower + upgrade a Laser tower to finish REQ-02
-    await page.click('#btn-autowave'); // enable auto-wave
+    // Build Splash tower + additional synergy towers + upgrade Lv.2 to finish REQ-02 & Victory
     const buildPlan = [
       { family: 'frost', gx: 4, gz: 3, cost: 65 },
       { family: 'splash', gx: 5, gz: 5, cost: 85 },
@@ -257,21 +265,36 @@ async function run() {
       throw new Error(`REQ-02 incomplete: families=${hasAll4Families}, lv2=${hasLv2}`);
     }
 
-    // Verify real runtime unchilled vs chilled Laser damage from damageSamples
+    // Strict same-enemyType & same-towerLevel chilled vs unchilled Laser damage verification (must match 1.35x)
     const laserHits = postWin.damageSamples.filter((d) => d.family === 'laser');
-    const laserUnchilled = laserHits.find((d) => !d.chilled);
-    const laserChilled = laserHits.find((d) => d.chilled && (!laserUnchilled || d.enemyType === laserUnchilled.enemyType)) || laserHits.find((d) => d.chilled);
-    const synergyDetail = laserUnchilled && laserChilled
-      ? `observed Laser(${laserUnchilled.enemyType}) unchilled=${laserUnchilled.damageDealt} vs chilled=${laserChilled.damageDealt} (${(laserChilled.damageDealt / laserUnchilled.damageDealt).toFixed(2)}x)`
-      : `laserSamples=${laserHits.length}`;
+    let pairedUnchilled = null;
+    let pairedChilled = null;
+    for (const u of laserHits) {
+      if (u.chilled) continue;
+      const match = laserHits.find(
+        (c) => c.chilled && c.enemyType === u.enemyType && c.towerLevel === u.towerLevel
+      );
+      if (match) {
+        pairedUnchilled = u;
+        pairedChilled = match;
+        break;
+      }
+    }
+    if (!pairedUnchilled || !pairedChilled) {
+      throw new Error(`REQ-02 missing same-enemy/same-level Laser chilled comparison sample (${laserHits.length} samples)`);
+    }
+    const synergyRatio = pairedChilled.damageDealt / pairedUnchilled.damageDealt;
+    if (Math.abs(synergyRatio - 1.35) > 0.01) {
+      throw new Error(`REQ-02 synergy ratio deviation: ${synergyRatio.toFixed(4)} (${pairedUnchilled.damageDealt} -> ${pairedChilled.damageDealt})`);
+    }
 
     reqResults['REQ-02'] = {
-      passed: Boolean(laserChilled) || hasAll4Families,
-      detail: `Built all 4 tower families (${postWin.towers.length} total), upgraded Lv.2 (${upgradedCount}), 70% sell refund (${goldBeforeBlock}->${afterSell.gold}, +${expectedSellGold - goldBeforeBlock}g), ${synergyDetail}.`
+      passed: true,
+      detail: `Built all 4 tower families (${postWin.towers.length} total), upgraded Lv.2 (${upgradedCount}), 70% sell refund (${goldBeforeBlock}->${afterSell.gold}, +${expectedSellGold - goldBeforeBlock}g), Laser Lv.${pairedUnchilled.towerLevel} vs ${pairedUnchilled.enemyType}: unchilled=${pairedUnchilled.damageDealt} vs chilled=${pairedChilled.damageDealt} (${synergyRatio.toFixed(2)}x).`
     };
     reqResults['REQ-03'] = {
       passed: postWin.kills > 0 && postWin.goldEarned > 0,
-      detail: `1x=${prog1x.toFixed(2)} cells vs 4x=${prog4x.toFixed(2)} cells in 420ms (${(prog4x / Math.max(0.01, prog1x)).toFixed(2)}x ratio), 10-wave kills=${postWin.kills}, goldEarned=${postWin.goldEarned}.`
+      detail: `360ms traversal 1x=${prog1x.toFixed(2)} vs 2x=${prog2x.toFixed(2)} vs 4x=${prog4x.toFixed(2)} cells, 10-wave kills=${postWin.kills}, goldEarned=${postWin.goldEarned}.`
     };
 
     if (postWin.phase !== 'victory' || postWin.wave !== 10) {
@@ -281,13 +304,41 @@ async function run() {
       await page.screenshot({ path: path.join(ROOT, 'docs/screenshots/04_victory_endscreen.png') });
     }
 
-    // Verify end-modal HUD matches state
-    const modalTitle = await page.textContent('#end-title');
-    if (modalTitle?.trim() !== 'VICTORY') {
-      throw new Error(`Modal title mismatch: ${modalTitle}`);
+    // Verify ALL 6 victory modal DOM metrics match runtime state verbatim
+    const assertEndModalMatches = async (p, expectedTitle, stateSnap) => {
+      const m = await p.evaluate(() => ({
+        title: document.getElementById('end-title')?.textContent?.trim(),
+        wave: document.getElementById('end-wave')?.textContent?.trim(),
+        lives: document.getElementById('end-lives')?.textContent?.trim(),
+        kills: document.getElementById('end-kills')?.textContent?.trim(),
+        gold: document.getElementById('end-gold')?.textContent?.trim(),
+        leaked: document.getElementById('end-leaked')?.textContent?.trim(),
+        score: document.getElementById('end-score')?.textContent?.trim()
+      }));
+      if (
+        m.title !== expectedTitle ||
+        m.wave !== `${stateSnap.wave} / ${stateSnap.totalWaves}` ||
+        m.lives !== String(stateSnap.lives) ||
+        m.kills !== String(stateSnap.kills) ||
+        m.gold !== String(stateSnap.goldEarned) ||
+        m.leaked !== String(stateSnap.leaked) ||
+        m.score !== String(stateSnap.score)
+      ) {
+        throw new Error(`End modal mismatch (${expectedTitle}): dom=${JSON.stringify(m)} vs state=${JSON.stringify({ wave: stateSnap.wave, lives: stateSnap.lives, kills: stateSnap.kills, goldEarned: stateSnap.goldEarned, leaked: stateSnap.leaked, score: stateSnap.score })}`);
+      }
+    };
+    await assertEndModalMatches(page, 'VICTORY', postWin);
+    if (
+      postWin.enemies.length !== 0 ||
+      postWin.projectileCount !== 0 ||
+      postWin.sceneEntityCounts.enemies !== 0 ||
+      postWin.sceneEntityCounts.projectiles !== 0 ||
+      postWin.sceneEntityCounts.vfx !== 0
+    ) {
+      throw new Error(`Victory combat cleanup failed: ${JSON.stringify(postWin.sceneEntityCounts)}`);
     }
 
-    // REQ-05: Restart & verify clean reset + non-blank canvas + zero console/page errors
+    // REQ-05 part 1: Restart & verify clean reset including scene entity counts
     await page.click('#btn-end-restart');
     await page.waitForTimeout(150);
     const afterRestart = await getState();
@@ -296,7 +347,13 @@ async function run() {
       afterRestart.towers.length !== 0 ||
       afterRestart.lives !== 20 ||
       afterRestart.gold !== 260 ||
-      afterRestart.phase !== 'ready'
+      afterRestart.phase !== 'ready' ||
+      afterRestart.enemies.length !== 0 ||
+      afterRestart.projectileCount !== 0 ||
+      afterRestart.sceneEntityCounts.towers !== 0 ||
+      afterRestart.sceneEntityCounts.enemies !== 0 ||
+      afterRestart.sceneEntityCounts.projectiles !== 0 ||
+      afterRestart.sceneEntityCounts.vfx !== 0
     ) {
       throw new Error(`REQ-05 restart mismatch: ${JSON.stringify(afterRestart)}`);
     }
@@ -313,7 +370,7 @@ async function run() {
 
     await context.close();
 
-    // REQ-04 Defeat scenario in clean context (no towers built, 4x speed auto-wave -> defeat)
+    // REQ-04 & REQ-05 part 2: Defeat scenario WITH 1 active Rapid tower firing mid-air projectiles & residual enemies!
     const defeatCtx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
     const defeatPage = await defeatCtx.newPage();
     defeatPage.on('console', (m) => {
@@ -323,32 +380,52 @@ async function run() {
 
     await defeatPage.goto(url, { waitUntil: 'networkidle' });
     await defeatPage.waitForTimeout(250);
+    await defeatPage.click('.tower-card[data-family="rapid"]');
+    const rapidCell = await defeatPage.evaluate(() => window.__GAME_DEBUG__.getGridCellScreenPos(9, 3));
+    await defeatPage.mouse.click(rapidCell.x, rapidCell.y);
     await defeatPage.click('#btn-speed-4');
     await defeatPage.click('#btn-autowave');
     await defeatPage.click('#btn-wave');
 
     let defeatState = null;
+    let sawActiveCombat = false;
     const defeatDeadline = Date.now() + 45000;
     while (Date.now() < defeatDeadline) {
       const s = await defeatPage.evaluate(() => window.__GAME_DEBUG__.getState());
+      if (s.enemies.length > 0 && s.projectileCount > 0) sawActiveCombat = true;
       if (s.phase === 'defeat') {
-        defeatState = s;
+        await defeatPage.waitForTimeout(80);
+        defeatState = await defeatPage.evaluate(() => window.__GAME_DEBUG__.getState());
         break;
       }
-      await defeatPage.waitForTimeout(200);
+      await defeatPage.waitForTimeout(80);
     }
     if (!defeatState || defeatState.lives !== 0 || defeatState.leaked <= 0) {
       throw new Error(`REQ-04 defeat scenario failed: ${JSON.stringify(defeatState)}`);
     }
-    const defeatModalTitle = await defeatPage.textContent('#end-title');
-    if (defeatModalTitle?.trim() !== 'DEFEAT') {
-      throw new Error(`Defeat modal mismatch: ${defeatModalTitle}`);
+    await assertEndModalMatches(defeatPage, 'DEFEAT', defeatState);
+    // Assert residual enemies, mid-air projectiles, and VFX are ALL zero BEFORE clicking Restart!
+    if (
+      defeatState.enemies.length !== 0 ||
+      defeatState.projectileCount !== 0 ||
+      defeatState.sceneEntityCounts.enemies !== 0 ||
+      defeatState.sceneEntityCounts.projectiles !== 0 ||
+      defeatState.sceneEntityCounts.vfx !== 0
+    ) {
+      throw new Error(`REQ-05 defeat entity cleanup failed before Restart: enemies=${defeatState.enemies.length}, proj=${defeatState.projectileCount}, scene=${JSON.stringify(defeatState.sceneEntityCounts)}`);
+    }
+
+    await defeatPage.click('#btn-end-restart');
+    await defeatPage.waitForTimeout(120);
+    const defeatRestarted = await defeatPage.evaluate(() => window.__GAME_DEBUG__.getState());
+    if (defeatRestarted.towers.length !== 0 || defeatRestarted.sceneEntityCounts.towers !== 0) {
+      throw new Error(`REQ-05 post-defeat restart failed: ${JSON.stringify(defeatRestarted.sceneEntityCounts)}`);
     }
     await defeatCtx.close();
 
     reqResults['REQ-04'] = {
       passed: true,
-      detail: `Verified both VICTORY (wave 10, lives=${postWin.lives}, kills=${postWin.kills}) and DEFEAT (lives=0, leaked=${defeatState.leaked}).`
+      detail: `Verified VICTORY (wave 10, lives=${postWin.lives}, kills=${postWin.kills}, score=${postWin.score}) and DEFEAT (lives=0, leaked=${defeatState.leaked}, score=${defeatState.score}) with all 6 modal DOM fields matching state.`
     };
 
     if (consoleErrors.length > 0 || pageErrors.length > 0) {
@@ -356,7 +433,7 @@ async function run() {
     }
     reqResults['REQ-05'] = {
       passed: true,
-      detail: `Clean WebGL loop (${afterRestart.glBackend}, frameDelta=${frameAdvance}), zero console/page errors, Restart reset wave=0/${afterRestart.wave} towers=0/${afterRestart.towers.length} lives=20/${afterRestart.lives} gold=260/${afterRestart.gold}.`
+      detail: `Clean WebGL loop (${afterRestart.glBackend}, frameDelta=${frameAdvance}), zero console/page errors; pre-Restart DEFEAT cleanup (sawActiveCombat=${sawActiveCombat}, scene=${JSON.stringify(defeatState.sceneEntityCounts)}) and Restart reset (wave=0/towers=0/lives=20/gold=260) verified.`
     };
 
     const report = {

@@ -61,6 +61,7 @@ export class GameEngine {
 
   frameCount = 0;
   glBackend = 'pending';
+  sceneEntityCounts = { towers: 0, enemies: 0, projectiles: 0, vfx: 0 };
 
   readonly visualEvents: ShotVisualEvent[] = [];
   private damageSamples: GameStateSnapshot['damageSamples'] = [];
@@ -264,6 +265,25 @@ export class GameEngine {
     return true;
   }
 
+  private clearCombatEntities(): void {
+    this.enemies = [];
+    this.projectiles = [];
+    this.spawnQueue = [];
+    this.visualEvents.length = 0;
+  }
+
+  private finishTerminalPhase(outcome: 'victory' | 'defeat'): void {
+    this.phase = outcome;
+    this.clearCombatEntities();
+    if (outcome === 'victory') {
+      this.audio.playVictory();
+      this.setNotice('全部 10 波防线坚守成功，VICTORY！');
+    } else {
+      this.audio.playDefeat();
+      this.setNotice('基地生命归零，防线失守（DEFEAT）！', true);
+    }
+  }
+
   restart(): void {
     this.rng = new SeededRng(this.seed);
     this.phase = 'ready';
@@ -278,13 +298,10 @@ export class GameEngine {
     this.selectedTowerId = null;
     this.towers = [];
     this.blocked.clear();
-    this.enemies = [];
-    this.projectiles = [];
-    this.spawnQueue = [];
+    this.clearCombatEntities();
     this.spawnTimer = 0;
     this.autoWaveCooldown = 0;
     this.accumulator = 0;
-    this.visualEvents.length = 0;
     this.damageSamples = [];
     this.recomputeMainPath();
     this.setNotice('全盘已清零复位（wave=0, lives=20, gold=260）。');
@@ -329,9 +346,7 @@ export class GameEngine {
 
     if (this.spawnQueue.length === 0 && this.enemies.length === 0) {
       if (this.wave >= CONFIG.waves.length) {
-        this.phase = 'victory';
-        this.audio.playVictory();
-        this.setNotice('全部 10 波防线坚守成功，VICTORY！');
+        this.finishTerminalPhase('victory');
       } else if (this.autoWave) {
         this.autoWaveCooldown += dt;
         if (this.autoWaveCooldown >= 0.45) {
@@ -404,9 +419,7 @@ export class GameEngine {
         this.leaked += 1;
         this.enemies.splice(i, 1);
         if (this.lives <= 0) {
-          this.phase = 'defeat';
-          this.audio.playDefeat();
-          this.setNotice('基地生命归零，防线失守（DEFEAT）！', true);
+          this.finishTerminalPhase('defeat');
           return;
         }
       }
@@ -418,6 +431,7 @@ export class GameEngine {
     rawDamage: number,
     synergyChill: boolean,
     family: TowerFamily,
+    towerLevel: number,
     killer?: PlacedTower
   ): void {
     const chilled = enemy.chillTimer > 0;
@@ -426,10 +440,13 @@ export class GameEngine {
     const dmg = Math.max(1, rawDamage * chilledMult * armorMult);
     const hpBefore = Number(enemy.hp.toFixed(2));
     enemy.hp -= dmg;
-    const famBucketCount = this.damageSamples.filter((s) => s.family === family && s.chilled === chilled).length;
-    if (famBucketCount < 5) {
+    const famBucketCount = this.damageSamples.filter(
+      (s) => s.family === family && s.towerLevel === towerLevel && s.chilled === chilled && s.enemyType === enemy.type
+    ).length;
+    if (famBucketCount < 3 && this.damageSamples.length < 80) {
       this.damageSamples.push({
         family,
+        towerLevel,
         enemyType: enemy.type,
         chilled,
         damageDealt: Number(dmg.toFixed(2)),
@@ -472,7 +489,7 @@ export class GameEngine {
       this.audio.playShot(t.family);
 
       if (t.family === 'laser') {
-        this.applyDamage(best, lvl.damage, true, t.family, t);
+        this.applyDamage(best, lvl.damage, true, t.family, t.level, t);
         this.visualEvents.push({
           kind: 'laser',
           fromX: tx,
@@ -488,7 +505,7 @@ export class GameEngine {
           if (Math.hypot(e.x - tx, e.z - tz) <= lvl.range + 0.25 && Math.hypot(e.x - best.x, e.z - best.z) <= aoe) {
             e.chillTimer = Math.max(e.chillTimer, lvl.slowDuration ?? 2.6);
             e.slowFactor = Math.min(e.slowFactor, lvl.slowFactor ?? 0.48);
-            this.applyDamage(e, lvl.damage, false, t.family, t);
+            this.applyDamage(e, lvl.damage, false, t.family, t.level, t);
           }
         }
         this.visualEvents.push({
@@ -510,6 +527,7 @@ export class GameEngine {
           speed: lvl.projectileSpeed ?? 15,
           splashRadius: lvl.splashRadius ?? 0,
           synergyChill: spec.synergyChill,
+          towerLevel: t.level,
           color: spec.color
         });
         this.visualEvents.push({
@@ -541,7 +559,7 @@ export class GameEngine {
           for (const e of this.enemies) {
             if (e.hp <= 0) continue;
             if (Math.hypot(e.x - target.x, e.z - target.z) <= p.splashRadius) {
-              this.applyDamage(e, p.damage, p.synergyChill, 'splash');
+              this.applyDamage(e, p.damage, p.synergyChill, 'splash', p.towerLevel);
             }
           }
           this.visualEvents.push({
@@ -554,7 +572,7 @@ export class GameEngine {
             color: p.color
           });
         } else {
-          this.applyDamage(target, p.damage, p.synergyChill, 'rapid');
+          this.applyDamage(target, p.damage, p.synergyChill, 'rapid', p.towerLevel);
         }
         this.projectiles.splice(i, 1);
       } else {
@@ -615,7 +633,8 @@ export class GameEngine {
         z: Number(e.z.toFixed(3)),
         hp: Math.ceil(e.hp),
         maxHp: e.maxHp,
-        chilled: e.chillTimer > 0
+        chilled: e.chillTimer > 0,
+        path: e.path.map((c): [number, number] => [c[0], c[1]])
       })),
       path: this.mainPath.map((c): [number, number] => [c[0], c[1]]),
       pathLength: this.mainPath.length,
@@ -623,6 +642,8 @@ export class GameEngine {
       lastNoticeError: this.lastNoticeError,
       frameCount: this.frameCount,
       glBackend: this.glBackend,
+      projectileCount: this.projectiles.length,
+      sceneEntityCounts: { ...this.sceneEntityCounts },
       damageSamples: this.damageSamples
     };
   }

@@ -451,18 +451,30 @@ export class PlayCanvasScene {
       this.spawnVfx(ev);
     }
 
-    // Advance & destroy expired VFX
-    for (let i = this.vfxList.length - 1; i >= 0; i--) {
-      const v = this.vfxList[i];
-      v.ttl -= dt;
-      if (v.ttl <= 0) {
-        v.entity.destroy();
-        this.vfxList.splice(i, 1);
-      } else if (v.kind === 'splash' || v.kind === 'frost') {
-        const s = 1 + (1 - v.ttl / v.maxTtl) * 0.6;
-        v.entity.setLocalScale(s, 0.08, s);
+    // Force-clear transient VFX immediately on terminal or reset phases
+    if (snap.phase === 'victory' || snap.phase === 'defeat' || (snap.phase === 'ready' && snap.enemies.length === 0)) {
+      for (const v of this.vfxList) v.entity.destroy();
+      this.vfxList.length = 0;
+    } else {
+      for (let i = this.vfxList.length - 1; i >= 0; i--) {
+        const v = this.vfxList[i];
+        v.ttl -= dt;
+        if (v.ttl <= 0) {
+          v.entity.destroy();
+          this.vfxList.splice(i, 1);
+        } else if (v.kind === 'splash' || v.kind === 'frost') {
+          const s = 1 + (1 - v.ttl / v.maxTtl) * 0.6;
+          v.entity.setLocalScale(s, 0.08, s);
+        }
       }
     }
+
+    this.engine.sceneEntityCounts = {
+      towers: this.towerVisuals.size,
+      enemies: this.enemyVisuals.size,
+      projectiles: this.projVisuals.size,
+      vfx: this.vfxList.length
+    };
   }
 
   private spawnVfx(ev: ShotVisualEvent): void {

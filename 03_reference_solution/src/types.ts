@@ -108,6 +108,7 @@ export interface ActiveProjectile {
   speed: number;
   splashRadius: number;
   synergyChill: boolean;
+  towerLevel: number;
   color: string;
 }
 
@@ -156,6 +157,7 @@ export interface GameStateSnapshot {
     hp: number;
     maxHp: number;
     chilled: boolean;
+    path: [number, number][];
   }>;
   path: [number, number][];
   pathLength: number;
@@ -163,8 +165,16 @@ export interface GameStateSnapshot {
   lastNoticeError: boolean;
   frameCount: number;
   glBackend: string;
+  projectileCount: number;
+  sceneEntityCounts: {
+    towers: number;
+    enemies: number;
+    projectiles: number;
+    vfx: number;
+  };
   damageSamples: Array<{
     family: TowerFamily;
+    towerLevel: number;
     enemyType: EnemyType;
     chilled: boolean;
     damageDealt: number;
