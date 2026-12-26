@@ -1,0 +1,55 @@
+name: CI Verify BastionGrid 3D (B2 PlayCanvas Tower Defense)
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  verify-b2-playcanvas:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Install dependencies cleanly (reference & starter)
+        run: |
+          npm ci --prefix 03_reference_solution
+          npm ci --prefix 02_starter_project
+
+      - name: TypeScript typecheck & Vite build
+        run: |
+          npm run --prefix 03_reference_solution typecheck
+          npm run --prefix 03_reference_solution build
+          npm run --prefix 02_starter_project typecheck
+          npm run --prefix 02_starter_project build
+
+      - name: Install Playwright Chromium for headless WebGL evaluation
+        working-directory: 03_reference_solution
+        run: npx playwright install --with-deps chromium
+
+      - name: Negative Check — starter skeleton must fail E2E
+        run: |
+          if node 04_tests/verify_e2e.mjs --target 02_starter_project --seed 20261226; then
+            echo "Expected starter project to fail E2E!"
+            exit 1
+          fi
+
+      - name: Positive Check — reference solution must pass all 5 REQs
+        run: node 04_tests/verify_e2e.mjs --target 03_reference_solution --seed 20261226 --strict --report 04_tests/req_coverage.json
+
+      - name: Provenance, license & uniqueness check
+        run: node 04_tests/provenance_dedup_check.mjs --strict
+
+      - name: Upload verification screenshots & coverage report
+        uses: actions/upload-artifact@v4
+        with:
+          name: bastiongrid-3d-verification
+          path: |
+            docs/screenshots/*.png
+            04_tests/req_coverage.json
+            04_tests/provenance_report.json

@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="icon" href="data:," />
+    <title>BastionGrid 3D — PlayCanvas 2.25 Tower Defense</title>
+  </head>
+  <body>
+    <div id="app">
+      <header class="hud-top">
+        <div class="brand">
+          <span class="badge">PLAYCANVAS 2.25</span>
+          <strong>BastionGrid 3D</strong>
+          <span id="seed-badge" class="pill muted">seed: 20261226</span>
+        </div>
+        <div class="stats-bar">
+          <div class="stat"><span class="k">Wave</span><strong id="stat-wave">0 / 10</strong></div>
+          <div class="stat"><span class="k">Lives</span><strong id="stat-lives">20 / 20</strong></div>
+          <div class="stat"><span class="k">Gold</span><strong id="stat-gold">260</strong></div>
+          <div class="stat"><span class="k">Kills</span><strong id="stat-kills">0</strong></div>
+          <div class="stat"><span class="k">Path</span><strong id="stat-path">12</strong></div>
+        </div>
+        <div class="controls-bar">
+          <div class="speed-group" role="group" aria-label="Simulation speed">
+            <button id="btn-speed-1" class="btn speed active" data-speed="1">1x</button>
+            <button id="btn-speed-2" class="btn speed" data-speed="2">2x</button>
+            <button id="btn-speed-4" class="btn speed" data-speed="4">4x</button>
+          </div>
+          <button id="btn-wave" class="btn primary">Start Wave</button>
+          <button id="btn-autowave" class="btn" aria-pressed="false">Auto: OFF</button>
+          <button id="btn-mute" class="btn" aria-pressed="false">Audio: ON</button>
+          <button id="btn-restart" class="btn danger">Restart</button>
+        </div>
+      </header>
+
+      <main class="stage-wrap">
+        <canvas id="game-canvas"></canvas>
+        <div id="toast" class="toast hidden" role="status"></div>
+
+        <aside class="inspector" id="inspector-panel">
+          <h3>Tactical Inspector</h3>
+          <div id="inspector-body" class="inspector-body">
+            <p class="hint">选择下方炮塔后点击 3D 网格建塔；点击已建炮塔可升级或 70% 折价拆除。禁止完全封死入口到基地路径。</p>
+          </div>
+        </aside>
+
+        <div id="end-modal" class="modal hidden" role="dialog" aria-modal="true">
+          <div class="modal-card">
+            <h2 id="end-title">VICTORY</h2>
+            <p id="end-subtitle">10 waves cleared.</p>
+            <div class="end-metrics">
+              <div><span>Wave</span><strong id="end-wave">10 / 10</strong></div>
+              <div><span>Lives</span><strong id="end-lives">20</strong></div>
+              <div><span>Kills</span><strong id="end-kills">0</strong></div>
+              <div><span>Gold Earned</span><strong id="end-gold">0</strong></div>
+              <div><span>Leaked</span><strong id="end-leaked">0</strong></div>
+              <div><span>Score</span><strong id="end-score">0</strong></div>
+            </div>
+            <button id="btn-end-restart" class="btn primary">Play Again (Restart)</button>
+          </div>
+        </div>
+      </main>
+
+      <footer class="hud-bottom">
+        <div class="tower-palette" id="tower-palette">
+          <button class="tower-card active" data-family="rapid">
+            <span class="hk">[1]</span>
+            <div class="tc-main"><strong>Rapid Autocannon</strong><small>50g · 高频动能压制</small></div>
+          </button>
+          <button class="tower-card" data-family="laser">
+            <span class="hk">[2]</span>
+            <div class="tc-main"><strong>Prism Lance</strong><small>75g · 冰冻协同 +35%</small></div>
+          </button>
+          <button class="tower-card" data-family="frost">
+            <span class="hk">[3]</span>
+            <div class="tc-main"><strong>Cryo Pylon</strong><small>65g · 范围减速 + 易伤</small></div>
+          </button>
+          <button class="tower-card" data-family="splash">
+            <span class="hk">[4]</span>
+            <div class="tc-main"><strong>Mortar Bastion</strong><small>85g · 范围炮击 +35%</small></div>
+          </button>
+        </div>
+        <div class="hotkeys-hint">快捷键: [1-4] 选塔 · [Space] 开波 · [U] 升级 · [X] 卖塔 · [R] 重开</div>
+      </footer>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

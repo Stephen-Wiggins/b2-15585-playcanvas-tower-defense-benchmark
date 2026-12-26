@@ -1,0 +1,166 @@
+export type TowerFamily = 'rapid' | 'laser' | 'frost' | 'splash';
+export type EnemyType = 'scout' | 'sprinter' | 'trooper' | 'armored' | 'shielded' | 'golem' | 'boss';
+export type GamePhase = 'ready' | 'wave' | 'victory' | 'defeat';
+
+export interface TowerLevelSpec {
+  damage: number;
+  range: number;
+  fireRate: number;
+  projectileSpeed?: number;
+  slowFactor?: number;
+  slowDuration?: number;
+  aoeRadius?: number;
+  splashRadius?: number;
+}
+
+export interface TowerSpec {
+  id: TowerFamily;
+  name: string;
+  label: string;
+  hotkey: string;
+  cost: number;
+  upgradeCost: number;
+  levels: TowerLevelSpec[];
+  color: string;
+  synergyChill: boolean;
+}
+
+export interface EnemySpec {
+  name: string;
+  hp: number;
+  speed: number;
+  reward: number;
+  armor: number;
+  livesCost: number;
+  radius: number;
+  color: string;
+}
+
+export interface WaveGroup {
+  type: EnemyType;
+  count: number;
+  interval: number;
+}
+
+export interface WaveSpec {
+  wave: number;
+  groups: WaveGroup[];
+}
+
+export interface GameConfig {
+  gameId: string;
+  title: string;
+  seedDefault: number;
+  grid: {
+    cols: number;
+    rows: number;
+    cellSize: number;
+    spawn: [number, number];
+    exit: [number, number];
+  };
+  economy: {
+    startingGold: number;
+    startingLives: number;
+    sellRefundRate: number;
+    chilledSynergyMultiplier: number;
+  };
+  towers: Record<TowerFamily, TowerSpec>;
+  enemies: Record<EnemyType, EnemySpec>;
+  waves: WaveSpec[];
+}
+
+export interface PlacedTower {
+  id: number;
+  gx: number;
+  gz: number;
+  family: TowerFamily;
+  level: 1 | 2;
+  totalSpent: number;
+  cooldown: number;
+  yaw: number;
+  kills: number;
+}
+
+export interface ActiveEnemy {
+  id: number;
+  type: EnemyType;
+  x: number; // grid coordinate space (0..cols)
+  z: number; // grid coordinate space (0..rows)
+  hp: number;
+  maxHp: number;
+  baseSpeed: number;
+  armor: number;
+  reward: number;
+  livesCost: number;
+  radius: number;
+  chillTimer: number;
+  slowFactor: number;
+  path: [number, number][];
+  pathIndex: number;
+}
+
+export interface ActiveProjectile {
+  id: number;
+  x: number;
+  z: number;
+  targetId: number;
+  damage: number;
+  speed: number;
+  splashRadius: number;
+  synergyChill: boolean;
+  color: string;
+}
+
+export interface ShotVisualEvent {
+  kind: 'laser' | 'frost' | 'splash' | 'muzzle';
+  fromX: number;
+  fromZ: number;
+  toX: number;
+  toZ: number;
+  radius?: number;
+  color: string;
+}
+
+export interface GameStateSnapshot {
+  seed: number;
+  phase: GamePhase;
+  wave: number;
+  totalWaves: number;
+  lives: number;
+  maxLives: number;
+  gold: number;
+  totalSpent: number;
+  goldEarned: number;
+  kills: number;
+  leaked: number;
+  score: number;
+  speed: 1 | 2 | 4;
+  autoWave: boolean;
+  paused: boolean;
+  selectedFamily: TowerFamily;
+  selectedTowerId: number | null;
+  towers: Array<{
+    id: number;
+    gx: number;
+    gz: number;
+    family: TowerFamily;
+    level: number;
+    totalSpent: number;
+    yaw: number;
+  }>;
+  enemies: Array<{
+    id: number;
+    type: EnemyType;
+    x: number;
+    z: number;
+    hp: number;
+    maxHp: number;
+    chilled: boolean;
+  }>;
+  path: [number, number][];
+  pathLength: number;
+  lastNotice: string;
+  lastNoticeError: boolean;
+  frameCount: number;
+  glBackend: string;
+}

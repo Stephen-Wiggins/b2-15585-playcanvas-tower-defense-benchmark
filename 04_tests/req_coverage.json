@@ -1,0 +1,29 @@
+{
+  "target": "03_reference_solution",
+  "seed": "20261226",
+  "strict": true,
+  "timestamp": "2026-12-26T01:29:21.630Z",
+  "all_passed": true,
+  "requirements": {
+    "REQ-01": {
+      "passed": true,
+      "detail": "Path rerouted 12->14; blocking (10,4) rejected with gold intact (110g)."
+    },
+    "REQ-02": {
+      "passed": true,
+      "detail": "Built all 4 tower families (14 total), upgraded Lv.2 (6), verified 70% sell refund (145g)."
+    },
+    "REQ-03": {
+      "passed": true,
+      "detail": "4x speed (4.00) > 1x (1.00), 10-wave kills=112, goldEarned=2910."
+    },
+    "REQ-04": {
+      "passed": true,
+      "detail": "Verified both VICTORY (wave 10, lives=20, kills=112) and DEFEAT (lives=0, leaked=20)."
+    },
+    "REQ-05": {
+      "passed": true,
+      "detail": "Clean WebGL loop (playcanvas-webgl2, frameDelta=10), zero console/page errors, clean Restart reset."
+    }
+  }
+}

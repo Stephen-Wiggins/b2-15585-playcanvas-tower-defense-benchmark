@@ -1,0 +1,19 @@
+# BastionGrid 3D — Agent 试玩指南（`AGENT_PLAYTEST_GUIDE.md`）
+
+## 1. 启动方式
+- 默认确定性种子入口：`http://127.0.0.1:4185/?seed=20261226`
+- 启动前按 `02_starter_project/SETUP_ENV.md` 执行 `npm ci && npm run build && npm run preview`。
+
+## 2. 键位与交互说明
+- **鼠标左键点击 3D 棋盘格**：空地建造当前所选炮塔（自动校验 A* 连通性）；点击已建炮塔则选中并在右侧 Inspector 展示属性、`Upgrade Lv.2` 与 `Sell (+70%)` 按钮。
+- **底部炮塔栏 / 数字键 `1`–`4`**：切换 `Rapid` (`50g`) / `Laser` (`75g`) / `Frost` (`65g`) / `Splash` (`85g`)。
+- **`Space` / `Start Wave`**：开始下一波；`Auto: ON/OFF` 切换波间自动开波；`1x / 2x / 4x` 切换推演速度。
+- **`U`**：升级选中炮塔至 Lv.2；**`X` / `Backspace`**：拆除选中炮塔并返还 `floor(0.7 * totalSpent)` 金币；**`R` / `Restart`**：全盘清零重置。
+
+## 3. 专家难度通关建议
+1. **迷宫拉长（Maze）**：优先利用 `(5,4)`、`(7,4)` 等中路格构建 Z 字形蛇形走廊，避免堵死 `(11,4)` 出口。
+2. **冰冻协同（Frost + Laser/Splash）**：先在中路交汇处部署 `Cryo Pylon (Frost)` 挂 `chilled` 减速与 `+35%` 易伤印记，再配合 `Prism Lance (Laser)` 点杀 Boss 与 `Mortar Bastion (Splash)` 清理集群疾跑怪。
+
+## 4. 只读调试状态契约
+- `window.__GAME_DEBUG__.getState()`：返回完整棋盘、波次、生命、金币、路径长度、塔与敌人状态及 `lastNoticeError`。
+- `window.__GAME_DEBUG__.getGridCellScreenPos(gx, gz)`：返回 `(gx, gz)` 中心在当前视口上的真实像素坐标 `(x, y)`，供视觉 Agent 直接执行 `mouse.click(x, y)`。

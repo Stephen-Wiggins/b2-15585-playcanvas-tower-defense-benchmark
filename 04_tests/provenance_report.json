@@ -1,0 +1,11 @@
+{
+  "gameId": "bastiongrid-3d",
+  "config_sha256": "3c42ae77c838ed16ec24590ae572fa4db8ad8520ef61489e158c5495b30bb296",
+  "starter_config_matches": true,
+  "gpl_violations": [],
+  "external_url_violations": [],
+  "secret_violations": [],
+  "sibling_repos_checked": 41,
+  "unique": true,
+  "checked_at": "2026-12-26T01:29:27.556Z"
+}
