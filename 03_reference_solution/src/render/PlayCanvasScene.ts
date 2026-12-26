@@ -161,6 +161,7 @@ export class PlayCanvasScene {
   readonly app: pc.Application;
   readonly cameraEntity: pc.Entity;
   private cameraFrame: pc.CameraFrame | null = null;
+  private isSoftwareRenderer = false;
   private readonly canvas: HTMLCanvasElement;
   private readonly engine: GameEngine;
   private readonly textures: ProceduralTexturePack;
@@ -246,9 +247,10 @@ export class PlayCanvasScene {
     this.originX = -(CONFIG.grid.cols * this.cellSize) / 2;
     this.originZ = -(CONFIG.grid.rows * this.cellSize) / 2;
 
+    this.isSoftwareRenderer = PlayCanvasScene.probeSoftwareRenderer();
     this.app = new pc.Application(canvas, {
       graphicsDeviceOptions: {
-        antialias: true,
+        antialias: !this.isSoftwareRenderer,
         alpha: false,
         preserveDrawingBuffer: true
       }
@@ -292,35 +294,60 @@ export class PlayCanvasScene {
     this.app.start();
   }
 
+  private static probeSoftwareRenderer(): boolean {
+    try {
+      const probe = document.createElement('canvas');
+      probe.width = 1;
+      probe.height = 1;
+      const gl = probe.getContext('webgl2') || probe.getContext('webgl');
+      if (!gl) return false;
+      const ext = gl.getExtension('WEBGL_debug_renderer_info');
+      const renderer = ext ? String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) || '') : String(gl.getParameter(gl.RENDERER) || '');
+      gl.getExtension('WEBGL_lose_context')?.loseContext();
+      return /swiftshader|llvmpipe|softpipe|software/i.test(renderer);
+    } catch {
+      return false;
+    }
+  }
+
   private setupEnvironmentAndPostFx(): void {
-    const skyCubemap = pc.EnvLighting.generateSkyboxCubemap(this.textures.skyEquirect, 256);
-    const lightSrc = pc.EnvLighting.generateLightingSource(skyCubemap, { size: 128 });
+    const cubemapSize = this.isSoftwareRenderer ? 64 : 256;
+    const lightSrcSize = this.isSoftwareRenderer ? 32 : 128;
+    const atlasSize = this.isSoftwareRenderer ? 128 : 512;
+    const reflSamples = this.isSoftwareRenderer ? 32 : 256;
+    const ambSamples = this.isSoftwareRenderer ? 64 : 512;
+    const skyCubemap = pc.EnvLighting.generateSkyboxCubemap(this.textures.skyEquirect, cubemapSize);
+    const lightSrc = pc.EnvLighting.generateLightingSource(skyCubemap, { size: lightSrcSize });
     const envAtlas = pc.EnvLighting.generateAtlas(lightSrc, {
-      size: 512,
-      numReflectionSamples: 256,
-      numAmbientSamples: 512
+      size: atlasSize,
+      numReflectionSamples: reflSamples,
+      numAmbientSamples: ambSamples
     });
     this.app.scene.skybox = skyCubemap;
     this.app.scene.envAtlas = envAtlas;
     this.app.scene.skyboxIntensity = 0.88;
     this.app.scene.skyboxMip = 0;
 
-    try {
-      const cf = new pc.CameraFrame(this.app, this.cameraEntity.camera!);
-      cf.rendering.toneMapping = pc.TONEMAP_ACES2;
-      cf.rendering.sharpness = 0.2;
-      cf.bloom.intensity = 0.015;
-      cf.bloom.threshold = 1.48;
-      cf.bloom.blurLevel = 6;
-      cf.vignette.intensity = 0.1;
-      cf.ssao.type = pc.SSAOTYPE_NONE;
-      cf.enabled = true;
-      cf.update();
-      this.cameraFrame = cf;
-    } catch {
-      this.cameraEntity.camera!.toneMapping = pc.TONEMAP_ACES;
-      this.app.scene.exposure = 1.1;
+    if (!this.isSoftwareRenderer) {
+      try {
+        const cf = new pc.CameraFrame(this.app, this.cameraEntity.camera!);
+        cf.rendering.toneMapping = pc.TONEMAP_ACES2;
+        cf.rendering.sharpness = 0.2;
+        cf.bloom.intensity = 0.015;
+        cf.bloom.threshold = 1.48;
+        cf.bloom.blurLevel = 6;
+        cf.vignette.intensity = 0.1;
+        cf.ssao.type = pc.SSAOTYPE_NONE;
+        cf.enabled = true;
+        cf.update();
+        this.cameraFrame = cf;
+        return;
+      } catch {
+        // Fallback below
+      }
     }
+    this.cameraEntity.camera!.toneMapping = pc.TONEMAP_ACES;
+    this.app.scene.exposure = 1.1;
   }
 
   private initSharedMaterials(): void {
@@ -515,7 +542,9 @@ export class PlayCanvasScene {
     const h = this.canvas.clientHeight;
     if (w > 0 && h > 0 && (this.canvas.width !== w || this.canvas.height !== h)) {
       this.app.resizeCanvas(w, h);
-      this.applyCameraTransform();
+      if (this.cameraEntity) {
+        this.applyCameraTransform();
+      }
     }
   }
 
@@ -532,7 +561,7 @@ export class PlayCanvasScene {
       intensity: 2.15,
       castShadows: true,
       shadowDistance: 52,
-      shadowResolution: 1024,
+      shadowResolution: this.isSoftwareRenderer ? 512 : 1024,
       shadowBias: 0.08,
       normalOffsetBias: 0.03,
       shadowType: pc.SHADOW_PCF1

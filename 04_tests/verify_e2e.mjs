@@ -188,7 +188,7 @@ async function run() {
       throw new Error(`REQ-02 sell refund mismatch: got ${afterSell.gold}, expected ${expectedSellGold}`);
     }
 
-    // REQ-03: Compare enemy arc traversal distance along fixedPath under 1x vs 2x vs 4x over identical 300ms wall-clock windows
+    // REQ-03: Compare enemy arc traversal distance along fixedPath under 1x vs 2x vs 4x over identical wall-clock windows
     const arcPos = (pts, ex, ez) => {
       let bestDist = Infinity;
       let bestArc = 0;
@@ -223,14 +223,21 @@ async function run() {
         }
         const candidates = sA.enemies.filter((e) => e.x < 9.5);
         const target = candidates.at(-1) || sA.enemies[0];
+        const tStart = Date.now();
         await page.waitForTimeout(speedWindowMs);
         const sB = await getState();
+        const elapsedMs = Date.now() - tStart;
+        const frames = sB.frameCount - sA.frameCount;
         const eB = target ? sB.enemies.find((e) => e.id === target.id) : null;
-        if (target && eB && sB.frameCount - sA.frameCount >= 2) {
-          return arcPos(initialState.path, eB.x, eB.z) - arcPos(initialState.path, target.x, target.z);
+        if (target && eB && frames >= 2) {
+          return {
+            prog: arcPos(initialState.path, eB.x, eB.z) - arcPos(initialState.path, target.x, target.z),
+            elapsedMs,
+            frames
+          };
         }
       }
-      return 0;
+      return { prog: 0, elapsedMs: 0, frames: 0 };
     };
 
     await page.click('#btn-speed-1');
@@ -242,12 +249,17 @@ async function run() {
       await page.waitForTimeout(50);
     }
     await waitForFrames(page, 4);
-    const prog1x = await measureSpeedWindow('#btn-speed-1');
-    const prog2x = await measureSpeedWindow('#btn-speed-2');
-    const prog4x = await measureSpeedWindow('#btn-speed-4');
+    const m1 = await measureSpeedWindow('#btn-speed-1');
+    const m2 = await measureSpeedWindow('#btn-speed-2');
+    const m4 = await measureSpeedWindow('#btn-speed-4');
+    const prog1x = m1.prog;
+    const prog2x = m2.prog;
+    const prog4x = m4.prog;
 
     if (prog1x <= 0.15 || prog2x <= prog1x * 1.35 || prog4x <= prog2x * 1.35) {
-      throw new Error(`REQ-03 speed scaling failed: 1x=${prog1x.toFixed(3)}, 2x=${prog2x.toFixed(3)}, 4x=${prog4x.toFixed(3)}`);
+      throw new Error(
+        `REQ-03 speed scaling failed: 1x=${prog1x.toFixed(3)} (${m1.elapsedMs}ms/${m1.frames}f), 2x=${prog2x.toFixed(3)} (${m2.elapsedMs}ms/${m2.frames}f), 4x=${prog4x.toFixed(3)} (${m4.elapsedMs}ms/${m4.frames}f)`
+      );
     }
 
     // Build Frost (65g) at (4,3) + Laser (75g) at (4,4) + Rapid (50g) at (7,5) IN-FLIGHT and assert route NEVER changes
@@ -385,7 +397,7 @@ async function run() {
     };
     reqResults['REQ-03'] = {
       passed: postWin.kills > 0 && postWin.goldEarned > 0,
-      detail: `${speedWindowMs}ms equal-window traversal: 1x=${prog1x.toFixed(2)} vs 2x=${prog2x.toFixed(2)} (${(prog2x / prog1x).toFixed(2)}x) vs 4x=${prog4x.toFixed(2)} (${(prog4x / prog1x).toFixed(2)}x) cells; 10-wave kills=${postWin.kills}, goldEarned=${postWin.goldEarned}.`
+      detail: `${speedWindowMs}ms equal-window traversal: 1x=${prog1x.toFixed(2)} (${m1.elapsedMs}ms/${m1.frames}f) vs 2x=${prog2x.toFixed(2)} (${m2.elapsedMs}ms/${m2.frames}f, ${(prog2x / prog1x).toFixed(2)}x) vs 4x=${prog4x.toFixed(2)} (${m4.elapsedMs}ms/${m4.frames}f, ${(prog4x / prog1x).toFixed(2)}x) cells; 10-wave kills=${postWin.kills}, goldEarned=${postWin.goldEarned}.`
     };
 
     if (postWin.phase !== 'victory' || postWin.wave !== 10) {
