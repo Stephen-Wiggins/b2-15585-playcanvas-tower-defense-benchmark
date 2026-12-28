@@ -29,8 +29,11 @@ export class Scene {
     this.app = new pc.Application(canvas, { graphicsDeviceOptions: { antialias: true, alpha: false } });
     this.ctx = overlay.getContext('2d')!;
     const app = this.app;
+    const sw = /swiftshader|llvmpipe/i.test(
+      (app.graphicsDevice as pc.GraphicsDevice & { unmaskedRenderer?: string }).unmaskedRenderer || '',
+    );
     this.camera = new pc.Entity('Orbit');
-    app.graphicsDevice.maxPixelRatio = Math.min(window.devicePixelRatio, 2);
+    app.graphicsDevice.maxPixelRatio = sw ? 0.7 : Math.min(window.devicePixelRatio, 2);
     app.setCanvasFillMode(pc.FILLMODE_NONE);
     app.setCanvasResolution(pc.RESOLUTION_AUTO);
     this.camera.addComponent('camera', {

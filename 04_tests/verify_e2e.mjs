@@ -294,7 +294,11 @@ async function run() {
             e = a.enemies.at(-1);
           if (!e) return null;
           await new Promise((done) => {
-            const check = () => (performance.now() - t >= 600 ? done() : requestAnimationFrame(check));
+            const check = () => {
+              const elapsed = performance.now() - t;
+              const df = get().frameCount - a.frameCount;
+              return (elapsed >= 600 && df >= 3) || elapsed >= 2200 ? done() : requestAnimationFrame(check);
+            };
             requestAnimationFrame(check);
           });
           const b = get(),
