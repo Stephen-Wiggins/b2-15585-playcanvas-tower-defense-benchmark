@@ -26,14 +26,15 @@ export class Scene {
     public game: GameEngine,
     overlay: HTMLCanvasElement,
   ) {
-    this.app = new pc.Application(canvas, { graphicsDeviceOptions: { antialias: true, alpha: false } });
+    const probe = document.createElement('canvas');
+    const pgl = probe.getContext('webgl2') || probe.getContext('webgl');
+    const dbg = pgl?.getExtension('WEBGL_debug_renderer_info');
+    const sw = /swiftshader|llvmpipe/i.test(dbg ? String(pgl?.getParameter(dbg.UNMASKED_RENDERER_WEBGL) || '') : '');
+    this.app = new pc.Application(canvas, { graphicsDeviceOptions: { antialias: !sw, alpha: false } });
     this.ctx = overlay.getContext('2d')!;
     const app = this.app;
-    const sw = /swiftshader|llvmpipe/i.test(
-      (app.graphicsDevice as pc.GraphicsDevice & { unmaskedRenderer?: string }).unmaskedRenderer || '',
-    );
     this.camera = new pc.Entity('Orbit');
-    app.graphicsDevice.maxPixelRatio = sw ? 0.7 : Math.min(window.devicePixelRatio, 2);
+    app.graphicsDevice.maxPixelRatio = sw ? 0.65 : Math.min(window.devicePixelRatio, 2);
     app.setCanvasFillMode(pc.FILLMODE_NONE);
     app.setCanvasResolution(pc.RESOLUTION_AUTO);
     this.camera.addComponent('camera', {

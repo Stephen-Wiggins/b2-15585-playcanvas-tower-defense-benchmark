@@ -282,11 +282,12 @@ async function run() {
     const speeds = [];
     for (const speed of [1, 2, 4]) {
       let measurement;
-      for (let attempt = 0; attempt < 3; attempt++) {
+      for (let attempt = 0; attempt < 5; attempt++) {
         await press('r');
         await click('btn-speed-' + speed);
         await click('btn-wave');
         await until((s) => s.enemies.length > 0);
+        await waitForFrames(page, 2);
         measurement = await page.evaluate(async () => {
           const get = () => window.__GAME_DEBUG__.getState();
           const a = get(),
