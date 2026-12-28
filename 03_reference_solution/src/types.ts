@@ -59,10 +59,11 @@ export interface GameConfig {
     spawn: [number, number];
     exit: [number, number];
     obstacles: [number, number][];
-    fixedPath: [number, number][];
   };
   economy: {
     startingGold: number;
+    oreHp: number;
+    oreReward: number;
     startingLives: number;
     sellRefundRate: number;
     chilledSynergyMultiplier: number;
@@ -85,7 +86,6 @@ export interface PlacedTower {
   yaw: number;
   recoil: number;
   kills: number;
-  targetEnemyId?: number | null;
 }
 
 export interface ActiveEnemy {
@@ -102,7 +102,6 @@ export interface ActiveEnemy {
   radius: number;
   yaw: number;
   chillTimer: number;
-  hitFlash: number;
   slowFactor: number;
   path: [number, number][];
   pathIndex: number;
@@ -129,7 +128,7 @@ export interface ActiveProjectile {
 }
 
 export interface ShotVisualEvent {
-  kind: 'laser' | 'frost' | 'splash' | 'muzzle' | 'impact' | 'kill';
+  kind: 'laser' | 'frost' | 'splash' | 'muzzle' | 'reward' | 'bonus';
   fromX: number;
   fromZ: number;
   toX: number;
@@ -150,19 +149,25 @@ export interface GameStateSnapshot {
   goldEarned: number;
   kills: number;
   leaked: number;
-  leakedByType: Partial<Record<EnemyType, number>>;
   score: number;
   speed: 1 | 2 | 4;
   autoWave: boolean;
   paused: boolean;
   selectedFamily: TowerFamily;
-  buildArmed: boolean;
   selectedTowerId: number | null;
   hoverCell: [number, number] | null;
   hoverCanBuild: boolean;
   previewPath: [number, number][] | null;
   obstacles: [number, number][];
   upcomingWavePreview: string;
+  ore: { x: number; z: number; hp: number }[];
+  oreTarget: number | null;
+  focusId: number | null;
+  oreIncome: number;
+  pending: number;
+  undoId: number | null;
+  canRetryWave: boolean;
+  retryWaveNumber: number | null;
   towers: Array<{
     id: number;
     gx: number;
@@ -173,7 +178,6 @@ export interface GameStateSnapshot {
     totalSpent: number;
     totalDamage: number;
     kills: number;
-    targetEnemyId: number | null;
     yaw: number;
     recoil: number;
   }>;
@@ -186,7 +190,6 @@ export interface GameStateSnapshot {
     hp: number;
     maxHp: number;
     chilled: boolean;
-    hitFlash: boolean;
     path: [number, number][];
   }>;
   path: [number, number][];

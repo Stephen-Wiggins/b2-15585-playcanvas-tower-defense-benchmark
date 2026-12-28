@@ -1,38 +1,14 @@
 {
-  "benchmark_id": "bastiongrid-3d-b2",
-  "engine": "playcanvas@2.25.0",
-  "difficulty": "expert",
-  "pass_criteria": [
-    {
-      "id": "RUBRIC-01",
-      "name": "Fixed Immutable Route & Road/Obstacle Guard",
-      "condition": "20-cell fixedPath remains immutable across all tower builds/sells; road tile and obstacle build attempts fail with gold unchanged and lastNoticeError=true"
-    },
-    {
-      "id": "RUBRIC-02",
-      "name": "Four-Family Synergy & 70% Economy",
-      "condition": "All 4 families (rapid, laser, frost, splash) deployable, Lv.2 upgrade deducts exact cost, sell returns floor(0.7 * totalSpent)"
-    },
-    {
-      "id": "RUBRIC-03",
-      "name": "Speed Multiplier & 10-Wave Escalation",
-      "condition": "4x traversal delta > 1.8x of 1x over equal wall-clock window; wave kills award gold"
-    },
-    {
-      "id": "RUBRIC-04",
-      "name": "Dual Terminal States",
-      "condition": "Clearing Wave 10 triggers VICTORY with matching stats; leaking 20 lives triggers DEFEAT"
-    },
-    {
-      "id": "RUBRIC-05",
-      "name": "Clean WebGL Runtime & Full Reset",
-      "condition": "console.error===0, pageerror===0, live WebGL frameCount advancing, Restart restores wave=0/towers=[]/lives=20/gold=260"
-    }
-  ],
-  "stage_targets": {
-    "fixed_path_length": 20,
-    "wave_6_min_towers": 6,
-    "wave_10_victory_min_lives": 1,
-    "victory_min_score": 1500
-  }
+ "id":"BastionGrid-06573",
+ "seed":20261226,
+ "max_score":100,
+ "scoring":"每条满足得10分，否则得0分。验收要求100分。另记游戏内分数，不与本表加总。",
+ "requirements":[
+  {"id":"REQ-01","checks":["悬停预测与实建一致，主路12→16→12且在场单位绕开新塔","堵路、障碍、占用或端点拒建，不扣金、不增塔"]},
+  {"id":"REQ-02","checks":["选格不扣款、布防撤销全返、四系均可建造升级，速射累计105返73","同级侦察车激光19→25.65、迫击20→27，两者相对倍率误差均小于0.001"]},
+  {"id":"REQ-03","checks":["无塔直路按实际时间归一，相邻倍速的速度比均大于1.35","完成十波，击杀与漏敌合计112，不卖塔时余额等于260加击杀收入和矿石收入再减累计消费"]},
+  {"id":"REQ-04","checks":["第10波结束生命大于0获胜，生命为0立即失败，重试不叠加收益","两种结局的六字段均准确，得分为25乘击杀加50乘剩余生命加余额"]},
+  {"id":"REQ-05","checks":["WebGL帧推进且控制台错误和页面异常为0","终局战斗实体归零，重开回到ready、0波、20生命、260金、0塔、1倍、连战关"]}
+ ],
+ "strategy_milestones":{"wave_3_min_path_cells":14,"wave_7_min_towers":6,"wave_10_min_lives":1,"victory_min_game_score":1500}
 }

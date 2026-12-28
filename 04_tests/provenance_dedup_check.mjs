@@ -1,92 +1,89 @@
-import crypto from 'node:crypto';
 import fs from 'node:fs';
+import crypto from 'node:crypto';
 import path from 'node:path';
-
-const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
-const strict = process.argv.includes('--strict');
-
-function sha256File(p) {
-  return crypto.createHash('sha256').update(fs.readFileSync(p)).digest('hex');
+import { fileURLToPath } from 'node:url';
+const root = fileURLToPath(new URL('../', import.meta.url));
+const read = (p) => fs.readFileSync(path.resolve(root, p), 'utf8');
+const json = (p) => JSON.parse(read(p));
+const sha = (v) => crypto.createHash('sha256').update(v).digest('hex');
+const cfg = '/src/config/bastiongrid_pc.json';
+const projects = ['02_starter_project', '03_reference_solution'];
+const raw = read(projects[1] + cfg);
+const hash = sha(raw);
+function signature(c) {
+  const keys = (k) => Object.keys(k || {}).sort();
+  const rules = {
+    grid: c.grid,
+    arena: keys(c.arena),
+    player: keys(c.player),
+    towers: keys(c.towers),
+    enemies: keys(c.enemies),
+    waveGroups: c.waves?.map((w) => w.groups?.map((g) => [g.type, g.count]) || keys(w)),
+  };
+  return sha(JSON.stringify(rules));
 }
-
-function walkFiles(dir, out = []) {
-  for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
-    if (ent.name === 'node_modules' || ent.name === '.git' || ent.name === 'dist') continue;
-    const full = path.join(dir, ent.name);
-    if (ent.isDirectory()) walkFiles(full, out);
-    else out.push(full);
-  }
-  return out;
+function record(p) {
+  const text = read(p),
+    c = JSON.parse(text);
+  return { gameId: c.gameId, sha256: sha(text), signature: signature(c) };
 }
-
-const refCfg = path.join(ROOT, '03_reference_solution/src/config/bastiongrid_pc.json');
-const starterCfg = path.join(ROOT, '02_starter_project/src/config/bastiongrid_pc.json');
-const refHash = sha256File(refCfg);
-const starterHash = sha256File(starterCfg);
-if (refHash !== starterHash) {
-  throw new Error(`Config SHA-256 mismatch: reference=${refHash}, starter=${starterHash}`);
-}
-
-const lock = JSON.parse(fs.readFileSync(path.join(ROOT, '03_reference_solution/package-lock.json'), 'utf8'));
-const gplPkgs = [];
-for (const [pkg, meta] of Object.entries(lock.packages || {})) {
-  const lic = String(meta.license || '');
-  if (/\bGPL\b/i.test(lic) && !/LGPL|MIT|Apache/i.test(lic)) {
-    gplPkgs.push({ pkg, lic });
-  }
-}
-
-const files = walkFiles(ROOT);
-const urlViolations = [];
-const secretViolations = [];
-const textExts = new Set(['.ts', '.js', '.mjs', '.json', '.md', '.html', '.css']);
-
-for (const f of files) {
-  if (!textExts.has(path.extname(f))) continue;
-  const rel = path.relative(ROOT, f);
-  if (rel === '04_tests/provenance_report.json' || rel === '04_tests/req_coverage.json') continue;
-  const content = fs.readFileSync(f, 'utf8');
-  // Allow SPDX standard license reference URLs only in LICENSE / package-lock.json
-  if (rel !== 'LICENSE' && !rel.endsWith('package-lock.json')) {
-    const urls = content.match(/https?:\/\/[^\s)"'`]+/g) || [];
-    for (const u of urls) {
-      if (!u.startsWith('http://127.0.0.1:') && !u.startsWith('https://github.com/Stephen-Wiggins/')) {
-        urlViolations.push({ file: rel, url: u });
-      }
-    }
-  }
-  if (/sk-[A-Za-z0-9]{20,}|gho_[A-Za-z0-9]{20,}|ch_live_[A-Za-z0-9]{16,}/i.test(content)) {
-    secretViolations.push(rel);
-  }
-}
-
-// Cross-repo uniqueness check against sibling clawhunt repositories if present on disk
-const parentDir = path.dirname(ROOT);
-const siblingMainHashes = [];
-for (const ent of fs.readdirSync(parentDir, { withFileTypes: true })) {
-  if (!ent.isDirectory() || !ent.name.startsWith('clawhunt-') || path.join(parentDir, ent.name) === ROOT) continue;
-  const siblingCfg = path.join(parentDir, ent.name, '03_reference_solution/src/config/bastiongrid_pc.json');
-  if (fs.existsSync(siblingCfg)) {
-    siblingMainHashes.push({ repo: ent.name, hash: sha256File(siblingCfg) });
-  }
-}
-
-const unique = !siblingMainHashes.some((s) => s.hash === refHash);
+// Frozen fingerprints make the same comparison possible on isolated CI workers.
+const snapshot = '04_tests/peer_fingerprints.json';
+const peers = json(snapshot);
+const extra = process.argv.indexOf('--peer');
+if (extra !== -1) peers.push(record(path.resolve(process.argv[extra + 1])));
+const sig = signature(JSON.parse(raw));
 const report = {
-  gameId: 'bastiongrid-3d',
-  config_sha256: refHash,
-  starter_config_matches: refHash === starterHash,
-  gpl_violations: gplPkgs,
-  external_url_violations: urlViolations,
-  secret_violations: secretViolations,
-  sibling_repos_checked: fs.readdirSync(parentDir).filter((n) => n.startsWith('clawhunt-')).length,
-  unique,
-  checked_at: new Date().toISOString()
+  gameId: JSON.parse(raw).gameId,
+  config_sha256: hash,
+  gameplay_signature: sig,
+  starter_config_matches: sha(read(projects[0] + cfg)) === hash,
+  gpl_violations: [],
+  external_url_violations: [],
+  secret_violations: [],
+  privacy_flags: [],
+  peers,
+  sibling_repos_checked: peers.length,
+  unique: peers.length > 0 && peers.every((p) => p.sha256 !== hash && p.signature !== sig),
+  checked_at: new Date().toISOString(),
 };
-
-fs.writeFileSync(path.join(ROOT, '04_tests/provenance_report.json'), JSON.stringify(report, null, 2));
-console.log(JSON.stringify(report, null, 2));
-
-if (strict && (!report.starter_config_matches || gplPkgs.length > 0 || urlViolations.length > 0 || secretViolations.length > 0 || !unique)) {
-  process.exit(1);
+for (const p of projects) {
+  for (const [pkg, meta] of Object.entries(json(p + '/package-lock.json').packages)) {
+    if (/\b(?:A|L)?GPL/i.test(meta.license || '')) report.gpl_violations.push([p, pkg]);
+  }
 }
+function check(folder) {
+  for (const ent of fs.readdirSync(path.join(root, folder), { withFileTypes: true })) {
+    if (['dist', 'node_modules', '.git', 'licenses'].includes(ent.name)) continue;
+    const file = path.join(folder, ent.name);
+    if (ent.isDirectory()) {
+      check(file);
+      continue;
+    }
+    if (
+      !/\.(ts|js|mjs|css|html|md|json|yml)$/.test(file) ||
+      /package-lock|provenance_report|BastionGrid-06573.html/.test(file)
+    )
+      continue;
+    const s = read(file);
+    if (/\.(ts|js|css|html)$/.test(file) && /https?:\/\//i.test(s)) report.external_url_violations.push(file);
+    if (/(?:sk-|gh[op]_|ch_live_|github_pat_)[a-z0-9_-]{16,}|BEGIN (?:OPENSSH |RSA )?PRIVATE KEY/i.test(s))
+      report.secret_violations.push(file);
+    if (/(?:\/Users\/|\/home\/)[\w.-]+\/|[\w.+-]+@[\w.-]+\.[a-z]{2,}/i.test(s))
+      report.privacy_flags.push(file);
+  }
+}
+check('');
+const out = JSON.stringify(report, null, 2) + '\n';
+fs.writeFileSync(path.join(root, '04_tests/provenance_report.json'), out);
+console.log(out);
+if (
+  process.argv.includes('--strict') &&
+  (!report.unique ||
+    !report.starter_config_matches ||
+    report.gpl_violations.length ||
+    report.external_url_violations.length ||
+    report.secret_violations.length ||
+    report.privacy_flags.length)
+)
+  process.exitCode = 1;

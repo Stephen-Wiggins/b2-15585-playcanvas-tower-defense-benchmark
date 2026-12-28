@@ -4,3 +4,5 @@ node_modules/
 *.log
 03_reference_solution/tsconfig.tsbuildinfo
 02_starter_project/tsconfig.tsbuildinfo
+dist/
+**/dist/

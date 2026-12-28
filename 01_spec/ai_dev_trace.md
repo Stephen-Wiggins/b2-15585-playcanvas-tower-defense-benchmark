@@ -1,6 +1,8 @@
-# AI 开发轨迹日志（`01_spec/ai_dev_trace.md`）
+# AI 辅助开发轨迹
 
-1. **阶段 1 — 需求分解与基准契约固化**：解析 `REQ-01..REQ-05`、`bastiongrid_pc.json`（单源配置表）与只读 `window.__GAME_DEBUG__` 坐标映射接口，确保桌面与无头 Chromium 使用完全一致的 3D 射线拾取（`CameraComponent.screenToWorld` + `y=0` 平面求交）进行建塔与选塔，避免绕开 UI 的作弊式状态修改。
-2. **阶段 2 — 起始骨架与参考成品分离构建**：先完成 `02_starter_project` 最小可编译 PlayCanvas 3D 网格壳体，再在 `03_reference_solution` 拆出 `core/astar.ts`、`core/rng.ts`、`core/GameEngine.ts`、`audio/SynthAudio.ts`、`render/PlayCanvasScene.ts` 与 `main.ts`。
-3. **阶段 3 — TypeScript 严格编译与 PlayCanvas 2.25 适配**：处理 `GameConfig` JSON 字面量类型收窄与 `ShotVisualEvent` 分支收窄，完成 `tsc --noEmit` 与 Vite 6 生产打包。
-4. **阶段 4 — 正反 Playwright 闭环与实机视觉查验**：在 SwiftShader 无头 WebGL 下先确认 `02_starter_project` 严格失败，再对 `03_reference_solution` 执行 1x/4x 对比、A* 堵路拦截、70% 卖塔、全 10 波 `VICTORY`、`DEFEAT` 终局与 `Restart` 全量清盘。
+1. 对照委托和已承诺的五项要求，确认动态路径优先。以本项目 b4672b5 的可复用规则、起始工程和测试框架为基础，独立重做表现层及关卡。
+2. 创建 Geometry、Models、PlayCanvasScene、art 和新界面。将静态地形合成网格，独立管理动态实体和屏幕投影。用 PlayCanvas 相机计算真实页面坐标。
+3. 首次浏览器运行发现相机创建早于 Application。修正初始化次序、画布像素尺寸、顶点色输出和拾取射线计算顺序。使用格心往返测试确认相机旋转后坐标仍正确。
+4. 以固定种子仿真调整生命、射程与奖励，使用实际鼠标重放十波方案。将增伤验证拆成有无寒霜的同级对照，分别检测激光和迫击炮。
+5. 重新安装两套依赖并构建。分别运行路径对照、起始反例、成品正例和授权检查。打包离线入口并测试无网络加载。测试结果来自程序与浏览器，未引入第三方玩家评价。
+6. 第二版根据操作体验反馈，新增地图内选塔、战术集火、采矿、撤销与本波重试。浏览器复查发现路径箭头遮住推荐点，调整了标记绘制顺序，并扩展塔顶与升级标记的点击区域。加入独立的触屏模拟，检验离线入口的建塔、采矿及回退。

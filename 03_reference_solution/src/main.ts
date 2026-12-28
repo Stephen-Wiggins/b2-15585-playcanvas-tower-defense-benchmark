@@ -1,542 +1,587 @@
 import './styles.css';
-import { CONFIG, GameEngine, getEffectiveTowerDamage } from './core/GameEngine';
-import { PlayCanvasScene } from './render/PlayCanvasScene';
-import type { EnemyType, GameStateSnapshot, TargetPriority, TowerFamily } from './types';
-
-declare global {
-  interface Window {
-    __GAME_DEBUG__?: {
-      getState: () => GameStateSnapshot;
-      getGridCellScreenPos: (gx: number, gz: number) => { x: number; y: number };
-    };
-  }
-}
-
-const canvas = document.getElementById('game-canvas') as HTMLCanvasElement;
-const engine = new GameEngine();
-const scene = new PlayCanvasScene(canvas, engine);
-
-const seedBadge = document.getElementById('seed-badge')!;
-const wavePreview = document.getElementById('wave-preview')!;
-const statLives = document.getElementById('stat-lives')!;
-const statGold = document.getElementById('stat-gold')!;
-const statKills = document.getElementById('stat-kills')!;
-const statPath = document.getElementById('stat-path')!;
-const toastEl = document.getElementById('toast')!;
-const selectedTowerTag = document.getElementById('selected-tower-tag')!;
-const hoverBadge = document.getElementById('hover-badge')!;
-const worldToast = document.getElementById('world-toast')!;
-const spawnAnchor = document.getElementById('spawn-anchor')!;
-const exitAnchor = document.getElementById('exit-anchor')!;
-const bossBanner = document.getElementById('boss-banner')!;
-const bossHpFill = document.getElementById('boss-hp-fill')!;
-const bossHpText = document.getElementById('boss-hp-text')!;
-const goldPopups = document.getElementById('gold-popups')!;
-const upgradeBadges = document.getElementById('upgrade-badges')!;
-const demoSpotCallout = document.getElementById('demo-spot-callout')!;
-const howtoStrip = document.getElementById('howto-strip')!;
-const waveReadyCallout = document.getElementById('wave-ready-callout')!;
-const enemyDebut = document.getElementById('enemy-debut')!;
-const guideModal = document.getElementById('guide-modal')!;
-const camHelpPopover = document.getElementById('cam-help-popover')!;
-const inspectorBody = document.getElementById('inspector-body')!;
-const endModal = document.getElementById('end-modal')!;
-const endTitle = document.getElementById('end-title')!;
-const endHeadline = document.getElementById('end-headline')!;
-const endSubtitle = document.getElementById('end-subtitle')!;
-const endWave = document.getElementById('end-wave')!;
-const endLives = document.getElementById('end-lives')!;
-const endKills = document.getElementById('end-kills')!;
-const endGold = document.getElementById('end-gold')!;
-const endLeaked = document.getElementById('end-leaked')!;
-const endScore = document.getElementById('end-score')!;
-
-const btnWave = document.getElementById('btn-wave') as HTMLButtonElement;
-const btnAuto = document.getElementById('btn-autowave') as HTMLButtonElement;
-const btnCamReset = document.getElementById('btn-cam-reset') as HTMLButtonElement;
-const btnGuide = document.getElementById('btn-guide') as HTMLButtonElement;
-const btnCloseGuide = document.getElementById('btn-close-guide') as HTMLButtonElement;
-const btnHelp = document.getElementById('btn-help') as HTMLButtonElement;
-const btnMute = document.getElementById('btn-mute') as HTMLButtonElement;
-const btnRestart = document.getElementById('btn-restart') as HTMLButtonElement;
-const btnEndRestart = document.getElementById('btn-end-restart') as HTMLButtonElement;
-const btnCancelBuild = document.getElementById('btn-cancel-build') as HTMLButtonElement;
-const speedGroupEl = document.querySelector('.speed-group')!;
-const speedButtons = Array.from(document.querySelectorAll<HTMLButtonElement>('.btn.speed'));
-const towerCards = Array.from(document.querySelectorAll<HTMLButtonElement>('.tower-card'));
-
-let lastInspectorKey = '';
-let lastMousePos: { x: number; y: number } | null = null;
-let worldToastTimer: number | null = null;
-let restartConfirmTimer: number | null = null;
-let restartConfirmArmed = false;
-let lastTrackedEnemies = new Map<number, { x: number; z: number; reward: number }>();
-const seenEnemyTypes = new Set<EnemyType>(['scout']);
-let debutTimer: number | null = null;
-
-const ENEMY_COUNTER_TIP: Record<EnemyType, string> = {
-  scout: '轻型侦察机兵，速射机炮即可清理',
-  sprinter: '高速低伏机犬！建【低温冰塔】减速，配激光/迫击享 +35% 暴击',
-  trooper: '持宽盾重装步兵，护盾挡前，棱镜激光穿透更佳',
-  armored: '重甲履带战车（25% 护甲），请用棱镜激光或破冰集火',
-  shielded: '高机动磁盾无人机，低温减速 + 范围溅射有效',
-  golem: '熔核巨锤魔像（30% 护甲 · 390血），冰塔减速后双倍集火',
-  boss: '无畏领主战舰（1250 血 · 35% 护甲），全塔集火守住终点！'
+import { CONFIG, GameEngine } from './core/GameEngine';
+import { Scene } from './render/PlayCanvasScene';
+import { icon, portrait } from './art';
+import type { GameStateSnapshot as State, TargetPriority, TowerFamily } from './types';
+const el = (id: string) => document.getElementById(id)!;
+const html = (id: string, v: string) => {
+  if (el(id).innerHTML !== v) el(id).innerHTML = v;
 };
-
-const ENEMY_AVATAR_SVG: Record<EnemyType, string> = {
-  scout: '<svg viewBox="0 0 28 28" width="28" height="28"><circle cx="14" cy="11" r="6" fill="#84cc16"/><rect x="10" y="9" width="8" height="3" fill="#e0f2fe"/><path d="M10 17l-2 7M18 17l2 7" stroke="#334155" stroke-width="2.5"/></svg>',
-  sprinter: '<svg viewBox="0 0 28 28" width="28" height="28"><path d="M5 16l9-5 9 4-4 5H8z" fill="#facc15"/><circle cx="6" cy="16" r="2.5" fill="#fb923c"/><path d="M10 20l-2 4M19 20l2 4" stroke="#f97316" stroke-width="2"/></svg>',
-  trooper: '<svg viewBox="0 0 28 28" width="28" height="28"><rect x="9" y="5" width="10" height="7" rx="2" fill="#334155"/><rect x="11" y="7" width="6" height="2" fill="#38bdf8"/><rect x="5" y="12" width="10" height="11" rx="2" fill="#475569" stroke="#fbbf24" stroke-width="1.2"/><rect x="16" y="13" width="8" height="3" fill="#fb923c"/></svg>',
-  armored: '<svg viewBox="0 0 28 28" width="28" height="28"><rect x="4" y="14" width="20" height="8" rx="2" fill="#334155"/><rect x="9" y="8" width="10" height="6" rx="1" fill="#475569"/><rect x="18" y="10" width="8" height="2.5" fill="#fbbf24"/><circle cx="8" cy="20" r="2" fill="#fbbf24"/><circle cx="14" cy="20" r="2" fill="#fbbf24"/><circle cx="20" cy="20" r="2" fill="#fbbf24"/></svg>',
-  shielded: '<svg viewBox="0 0 28 28" width="28" height="28"><ellipse cx="14" cy="14" rx="11" ry="7" fill="none" stroke="#22d3ee" stroke-width="2"/><polygon points="14,7 21,14 14,21 7,14" fill="#9333ea"/><line x1="6" y1="6" x2="22" y2="6" stroke="#fbbf24" stroke-width="2"/></svg>',
-  golem: '<svg viewBox="0 0 28 28" width="28" height="28"><rect x="7" y="7" width="14" height="15" rx="2" fill="#334155"/><circle cx="14" cy="14" r="3.2" fill="#ef4444"/><rect x="2" y="10" width="5" height="9" rx="1.5" fill="#f97316"/><rect x="21" y="10" width="5" height="9" rx="1.5" fill="#f97316"/></svg>',
-  boss: '<svg viewBox="0 0 28 28" width="28" height="28"><polygon points="14,3 25,13 21,23 7,23 3,13" fill="#be123c"/><circle cx="14" cy="15" r="3" fill="#fbbf24"/><rect x="9" y="6" width="10" height="4" fill="#fbbf24"/></svg>'
+const txt = (id: string, v: string | number) => {
+  if (el(id).textContent !== String(v)) el(id).textContent = String(v);
 };
-
-const ENEMY_ZH: Record<EnemyType, string> = {
-  scout: '侦察兵',
-  sprinter: '疾跑兵',
-  trooper: '突击步兵',
-  armored: '重甲狂徒',
-  shielded: '护盾无人机',
-  golem: '攻城魔像',
-  boss: '无畏领主'
+const click = (id: string, f: () => void) => (el(id).onclick = f);
+const disable = (id: string, b: boolean) => ((el(id) as HTMLButtonElement).disabled = b);
+const game = new GameEngine();
+const canvas = el('field') as HTMLCanvasElement;
+const scene = new Scene(canvas, game, el('overlay') as HTMLCanvasElement);
+const guide = el('guide') as HTMLDialogElement,
+  result = el('result') as HTMLDialogElement;
+const names: Record<string, string> = {
+  scout: '侦察车',
+  sprinter: '疾行者',
+  trooper: '突击车',
+  armored: '重甲车',
+  shielded: '护盾机',
+  golem: '攻城体',
+  boss: '无畏首领',
 };
-
-const FAMILY_DETAIL: Record<TowerFamily, string> = {
-  rapid: '双联速射动能压制，专克高速突击单位',
-  laser: '聚焦棱镜射线点杀，对冰冻目标额外 +35% 伤害',
-  frost: '范围低温脉冲减速并附加 +35% 易伤印记',
-  splash: '重炮抛物线范围溅射，对冰冻目标额外 +35% 伤害'
+const notes = {
+  rapid: '持续速射，适合清理残血单位',
+  frost: '范围减速，与激光或迫击炮搭配',
+  laser: '穿甲光束，对冰冻目标增伤 35%',
+  splash: '范围爆破，对冰冻目标增伤 35%',
 };
-
-function renderHud(): void {
-  const s = engine.getState();
-  seedBadge.textContent = `seed:${s.seed}`;
-  wavePreview.textContent = s.upcomingWavePreview;
-  statLives.textContent = `${s.lives} / ${s.maxLives}`;
-  statGold.textContent = String(s.gold);
-  statKills.textContent = String(s.kills);
-  statPath.textContent = String(s.pathLength);
-
-  btnAuto.textContent = `自动: ${s.autoWave ? '开' : '关'}`;
-  btnAuto.setAttribute('aria-pressed', String(s.autoWave));
-  btnWave.disabled = s.phase === 'wave' || s.phase === 'victory' || s.phase === 'defeat';
-  speedGroupEl.classList.toggle('subtle', s.wave <= 1 && s.speed === 1 && !s.autoWave);
-
-  // World-space Spawn & Exit Core anchors so new players read map direction instantly
-  const [sx, sz] = CONFIG.grid.spawn;
-  const [ex, ez] = CONFIG.grid.exit;
-  const spawnScreen = scene.getWorldCoordScreenPos(sx + 0.5, 2.55, sz + 0.5);
-  const exitScreen = scene.getWorldCoordScreenPos(ex + 0.68, 3.02, ez + 0.5);
-  spawnAnchor.style.left = `${spawnScreen.x}px`;
-  spawnAnchor.style.top = `${spawnScreen.y}px`;
-  exitAnchor.style.left = `${exitScreen.x}px`;
-  exitAnchor.style.top = `${exitScreen.y}px`;
-  exitAnchor.textContent = `核心 ♥ ${s.lives}`;
-
-  if (s.wave === 0 && s.towers.length === 0) {
-    howtoStrip.classList.remove('hidden');
-    if (s.selectedFamily === 'frost') {
-      howtoStrip.innerHTML = '<span><b>冰塔联动</b> 低温冰塔减速敌军后，再用 <b>激光/迫击炮</b> 攻击可享 <b>+35%</b> 伤害</span>';
-    } else {
-      howtoStrip.innerHTML = '<span><b>防守目标</b> 守住右侧核心，撑过 10 波 · 敌军沿固定石道行进，请在道路两侧高台布防</span>';
-    }
-    waveReadyCallout.classList.add('hidden');
-    if (s.buildArmed && !s.hoverCell && s.selectedTowerId === null) {
-      const demoPos = scene.getWorldCoordScreenPos(4.5, 1.35, 3.5);
-      demoSpotCallout.style.left = `${demoPos.x}px`;
-      demoSpotCallout.style.top = `${demoPos.y}px`;
-      demoSpotCallout.classList.remove('hidden');
-    } else {
-      demoSpotCallout.classList.add('hidden');
-    }
-  } else {
-    howtoStrip.classList.add('hidden');
-    demoSpotCallout.classList.add('hidden');
-    waveReadyCallout.classList.toggle('hidden', !(s.wave === 0 && s.towers.length > 0 && s.phase === 'ready'));
-  }
-
-  // Floating green "⬆ 升2级" indicator next to affordable Lv.1 towers (CarrotFantasy-style)
-  upgradeBadges.innerHTML = '';
-  if (s.phase === 'wave' || s.wave > 0) {
-    let shownUpg = 0;
-    for (const tw of s.towers) {
-      if (shownUpg >= 4) break;
-      const tSpec = CONFIG.towers[tw.family];
-      if (tw.level < 2 && s.gold >= tSpec.upgradeCost && tw.id !== s.selectedTowerId) {
-        const up = scene.getWorldCoordScreenPos(tw.gx + 0.5, 1.45, tw.gz + 0.5);
-        const badge = document.createElement('div');
-        badge.className = 'upg-ready-chip';
-        badge.textContent = '⬆ 升2级';
-        badge.style.left = `${up.x}px`;
-        badge.style.top = `${up.y}px`;
-        upgradeBadges.appendChild(badge);
-        shownUpg++;
-      }
-    }
-  }
-
-  // First-appearance non-blocking enemy debut banner with counter hint
-  if (s.wave === 0 && seenEnemyTypes.size > 1) {
-    seenEnemyTypes.clear();
-    seenEnemyTypes.add('scout');
-  }
-  for (const en of s.enemies) {
-    if (!seenEnemyTypes.has(en.type)) {
-      seenEnemyTypes.add(en.type);
-      enemyDebut.innerHTML = `<span class="debut-avatar">${ENEMY_AVATAR_SVG[en.type]}</span><div><b>新兵种登场 · ${ENEMY_ZH[en.type]}</b><br/>${ENEMY_COUNTER_TIP[en.type]}</div>`;
-      enemyDebut.classList.remove('hidden');
-      if (debutTimer !== null) window.clearTimeout(debutTimer);
-      debutTimer = window.setTimeout(() => enemyDebut.classList.add('hidden'), 3600);
-      break;
-    }
-  }
-
-  // Boss HP banner during Wave 10 Dreadnought encounter
-  const activeBoss = s.enemies.find((en) => en.type === 'boss');
-  if (activeBoss) {
-    bossBanner.classList.remove('hidden');
-    bossHpFill.style.width = `${Math.max(0, Math.min(100, (activeBoss.hp / activeBoss.maxHp) * 100))}%`;
-    bossHpText.textContent = `${activeBoss.hp} / ${activeBoss.maxHp}`;
-  } else {
-    bossBanner.classList.add('hidden');
-  }
-
-  // Floating gold popups when active enemies are killed
-  const curEnemies = new Map<number, { x: number; z: number; reward: number }>();
-  for (const en of s.enemies) {
-    curEnemies.set(en.id, { x: en.x, z: en.z, reward: CONFIG.enemies[en.type].reward });
-  }
-  if (s.phase === 'wave') {
-    for (const [eid, prev] of lastTrackedEnemies) {
-      if (!curEnemies.has(eid) && prev.x < CONFIG.grid.cols - 0.6 && goldPopups.childElementCount < 6) {
-        const gp = scene.getWorldCoordScreenPos(prev.x, 1.3, prev.z);
-        const pop = document.createElement('div');
-        pop.className = 'gold-pop';
-        pop.textContent = `+${prev.reward}g`;
-        pop.style.left = `${gp.x}px`;
-        pop.style.top = `${gp.y}px`;
-        goldPopups.appendChild(pop);
-        window.setTimeout(() => pop.remove(), 750);
-      }
-    }
-  }
-  lastTrackedEnemies = curEnemies;
-
-  for (const btn of speedButtons) {
-    const sp = Number(btn.dataset.speed);
-    btn.classList.toggle('active', sp === s.speed);
-  }
-  for (const card of towerCards) {
-    const family = card.dataset.family as TowerFamily;
-    // Do not highlight a build card while inspecting an existing tower or when build mode is canceled
-    card.classList.toggle('active', s.buildArmed && family === s.selectedFamily && s.selectedTowerId === null);
-    card.classList.toggle('unaffordable', s.gold < CONFIG.towers[family].cost);
-  }
-  btnCancelBuild.classList.toggle('hidden', !(s.buildArmed && s.selectedTowerId === null));
-
-  if (s.lastNotice && (s.lastNoticeError || s.wave > 0 || s.towers.length > 0)) {
-    toastEl.textContent = s.lastNotice;
-    toastEl.classList.remove('hidden');
-    toastEl.classList.toggle('error', s.lastNoticeError);
-  } else {
-    toastEl.classList.add('hidden');
-  }
-
-  // Cursor-side hover badge: buildable cost check or locked road/obstacle notice
-  const isBlockedHoverCell = (hx: number, hz: number): boolean =>
-    CONFIG.grid.fixedPath.some(([rx, rz]) => rx === hx && rz === hz) ||
-    CONFIG.grid.obstacles.some(([ox, oz]) => ox === hx && oz === hz) ||
-    engine.getState().towers.some((t) => t.gx === hx && t.gz === hz);
-
-  if (s.hoverCell && lastMousePos && s.selectedTowerId === null && s.buildArmed) {
-    const [hx, hz] = s.hoverCell;
-    const buildSpec = CONFIG.towers[s.selectedFamily];
-    hoverBadge.classList.remove('hidden', 'warn', 'bad');
-    hoverBadge.style.left = `${Math.min(window.innerWidth - 200, lastMousePos.x + 16)}px`;
-    hoverBadge.style.top = `${Math.max(58, lastMousePos.y - 26)}px`;
-    if (!isBlockedHoverCell(hx, hz)) {
-      if (s.gold < buildSpec.cost) {
-        hoverBadge.classList.add('warn');
-        hoverBadge.textContent = `还差 ${buildSpec.cost - s.gold} 金币`;
-      } else {
-        hoverBadge.textContent = `可建造 ${buildSpec.label} (-${buildSpec.cost}g)`;
-      }
-    } else {
-      hoverBadge.classList.add('bad');
-      hoverBadge.textContent = '固定道路 / 障碍不可建塔';
-    }
-  } else {
-    hoverBadge.classList.add('hidden');
-  }
-
-  const sel = s.towers.find((t) => t.id === s.selectedTowerId) ?? null;
-  if (sel) {
-    const tagPos = scene.getTowerTopScreenPos(sel.gx, sel.gz);
-    selectedTowerTag.textContent = `#${sel.id}`;
-    selectedTowerTag.style.left = `${tagPos.x}px`;
-    selectedTowerTag.style.top = `${tagPos.y}px`;
-    selectedTowerTag.classList.remove('hidden');
-  } else {
-    selectedTowerTag.classList.add('hidden');
-  }
-  const spec = sel ? CONFIG.towers[sel.family] : CONFIG.towers[s.selectedFamily];
-  const canAffordUpgrade = sel ? sel.level < 2 && s.gold >= spec.upgradeCost : false;
-  const inspectorKey = sel
-    ? `${sel.id}:${sel.level}:${sel.targetPriority}:${canAffordUpgrade}`
-    : `none:${s.buildArmed}:${s.selectedFamily}:${s.hoverCell ? s.hoverCell.join(',') : ''}:${s.hoverCanBuild}:${s.pathLength}`;
-
-  if (inspectorKey !== lastInspectorKey) {
-    lastInspectorKey = inspectorKey;
-    if (sel) {
-      const lvl = spec.levels[sel.level - 1];
-      const nextLvl = sel.level < 2 ? spec.levels[1] : null;
-      const curDmg = Math.round(getEffectiveTowerDamage(sel.family, sel.level));
-      const nextDmg = nextLvl ? Math.round(getEffectiveTowerDamage(sel.family, 2)) : null;
-      const refund = Math.floor(sel.totalSpent * CONFIG.economy.sellRefundRate);
-      const prios: Array<{ id: TargetPriority; label: string }> = [
-        { id: 'first', label: '先锋' },
-        { id: 'strongest', label: '最强' },
-        { id: 'lowest_hp', label: '残血' },
-        { id: 'closest', label: '最近' }
-      ];
-      inspectorBody.innerHTML = `
-        <div class="ins-row">
-          <div class="ins-upgrade-pair">
-            <div class="ins-meta">
-              <div><strong>#${sel.id} ${spec.label}</strong> Lv.${sel.level} · 杀 <strong id="ins-kills">${sel.kills}</strong> · 伤 <strong id="ins-dmg">${sel.totalDamage}</strong></div>
-              <div class="ins-sub" id="ins-stats-line">伤害 <strong>${curDmg}${nextDmg !== null ? ` → ${nextDmg}` : ''}</strong> · 射程 <strong>${lvl.range}${nextLvl ? ` → ${nextLvl.range}` : ''}</strong></div>
-            </div>
-            <div class="prio-row">
-              ${prios
-                .map(
-                  (p) =>
-                    `<button class="prio-btn ${sel.targetPriority === p.id ? 'active' : ''}" data-prio="${p.id}">${p.label}</button>`
-                )
-                .join('')}
-            </div>
-            <button id="btn-upgrade-tower" class="btn primary ins-upg-btn" ${sel.level >= 2 || !canAffordUpgrade ? 'disabled' : ''}>
-              ${sel.level >= 2 ? '已满级' : `升级 (${spec.upgradeCost}g) [U]`}
-            </button>
-          </div>
-          <button id="btn-deselect-tower" class="btn ins-cancel-btn" title="取消选中 [Esc]">取消</button>
-          <button id="btn-sell-tower" class="btn danger">拆除 (+${refund}g) [X]</button>
-        </div>
-      `;
-      inspectorBody.querySelectorAll<HTMLButtonElement>('.prio-btn').forEach((btn) => {
-        btn.addEventListener('click', () => {
-          const ok = engine.setTowerPriority(sel.id, btn.dataset.prio as TargetPriority);
-          if (ok) scene.triggerPriorityHighlight();
-        });
-      });
-      const upgEl = document.getElementById('btn-upgrade-tower');
-      const statsLine = document.getElementById('ins-stats-line');
-      upgEl?.addEventListener('mouseenter', () => statsLine?.classList.add('upg-hover'));
-      upgEl?.addEventListener('mouseleave', () => statsLine?.classList.remove('upg-hover'));
-      upgEl?.addEventListener('click', () => {
-        engine.upgradeSelectedTower();
-      });
-      document.getElementById('btn-deselect-tower')?.addEventListener('click', () => {
-        engine.cancelSelection();
-      });
-      document.getElementById('btn-sell-tower')?.addEventListener('click', () => {
-        engine.sellSelectedTower();
-      });
-    } else if (!s.buildArmed) {
-      inspectorBody.innerHTML = `
-        <div class="ins-meta">
-          <div><strong>未选中炮塔</strong> · 点击场内炮塔查看属性，或点击下方 [1-4] 炮塔卡进入建造</div>
-          <div class="ins-sub">提示：再点一次高亮塔卡、按 [Esc] 或右键单击可随时取消选中</div>
-        </div>
-      `;
-    } else {
-      const lvl = spec.levels[0];
-      const dmg = Math.round(getEffectiveTowerDamage(s.selectedFamily, 1));
-      const hoverInfo = s.hoverCell
-        ? !isBlockedHoverCell(s.hoverCell[0], s.hoverCell[1])
-          ? `悬停 (${s.hoverCell[0]},${s.hoverCell[1]}) · 可在道路旁空地建塔（固定路线 ${s.pathLength} 格）`
-          : `悬停 (${s.hoverCell[0]},${s.hoverCell[1]}) · <span style="color:#fda4af">固定道路 / 障碍格不可建塔</span>`
-        : FAMILY_DETAIL[s.selectedFamily];
-      inspectorBody.innerHTML = `
-        <div class="ins-meta">
-          <div><strong>${spec.label}</strong> (${spec.cost}g) · 伤害 ${dmg} · 射程 ${lvl.range} · 射速 ${lvl.fireRate}/s</div>
-          <div class="ins-sub">${hoverInfo}</div>
-        </div>
-      `;
-    }
-  } else if (sel) {
-    const kEl = document.getElementById('ins-kills');
-    const dEl = document.getElementById('ins-dmg');
-    if (kEl) kEl.textContent = String(sel.kills);
-    if (dEl) dEl.textContent = String(sel.totalDamage);
-  }
-
-  if (s.phase === 'victory' || s.phase === 'defeat') {
-    endModal.classList.remove('hidden');
-    endTitle.textContent = s.phase === 'victory' ? 'VICTORY' : 'DEFEAT';
-    endHeadline.textContent = s.phase === 'victory' ? '防守成功' : '防线失守';
-    if (s.phase === 'victory') {
-      endSubtitle.textContent = s.leaked === 0 ? `守住 ${s.totalWaves} 波 · 零漏怪` : `守住 ${s.totalWaves} 波 · 漏怪 ${s.leaked} 只`;
-    } else {
-      const entries = Object.entries(s.leakedByType).sort((a, b) => (b[1] ?? 0) - (a[1] ?? 0));
-      const top = entries[0];
-      const topTxt = top ? `漏过最多：${ENEMY_ZH[top[0] as EnemyType]} ×${top[1]}` : `漏怪 ${s.leaked} 只`;
-      endSubtitle.textContent = `第 ${s.wave} 波失守 · ${topTxt}`;
-    }
-    endWave.textContent = `${s.wave} / ${s.totalWaves}`;
-    endLives.textContent = String(s.lives);
-    endKills.textContent = String(s.kills);
-    endGold.textContent = String(s.goldEarned);
-    endLeaked.textContent = String(s.leaked);
-    endScore.textContent = String(s.score);
-  } else {
-    endModal.classList.add('hidden');
-  }
-
-  requestAnimationFrame(renderHud);
+const priorities = { first: '先锋', strongest: '最强', lowest_hp: '残血', closest: '最近' };
+const metrics = {
+  wave: '防守波次',
+  lives: '剩余生命',
+  kills: '击杀',
+  gold: '击杀收入',
+  leaked: '漏敌',
+  score: '总分',
+};
+const families = Object.values(CONFIG.towers);
+let armed = false;
+let oldNotice = '',
+  expires = 0,
+  helpPaused = false;
+document.querySelectorAll<HTMLElement>('[data-icon]').forEach((e) => {
+  e.innerHTML = icon(e.dataset.icon!);
+  if (e.title) e.setAttribute('aria-label', e.title);
+});
+html(
+  'cards',
+  families
+    .map(
+      (t) =>
+        `<button class="tower-card" data-family="${t.id}" id="${t.id}" style="--accent:${t.color}"><kbd>${t.hotkey}</kbd>${portrait(t.id, t.color)}<b>${t.label}</b><span>${icon('coin')}${t.cost}</span></button>`,
+    )
+    .join(''),
+);
+html(
+  'priorities',
+  Object.entries(priorities)
+    .map(([k, v]) => `<button class="prio-btn" data-prio="${k}" id="${k}">${v}</button>`)
+    .join(''),
+);
+html(
+  'metrics',
+  Object.entries(metrics)
+    .map(([k, v]) => `<div>${v}<b id="end-${k}"></b></div>`)
+    .join(''),
+);
+type Cell = [number, number];
+let pending: Cell | null = null;
+let managing = false;
+let confirmSale = false;
+const popup = el('popup');
+const compact = matchMedia('(max-width: 780px)');
+function dockMenu() {
+  const target = compact.matches ? el('cards').parentElement! : el('stage');
+  target.appendChild(popup);
+  popup.removeAttribute('style');
 }
-
-canvas.addEventListener('mousemove', (ev) => {
-  lastMousePos = { x: ev.clientX, y: ev.clientY };
-  const cell = scene.screenToCell(ev.clientX, ev.clientY);
-  engine.setHoverCell(cell);
-});
-
-canvas.addEventListener('mouseleave', () => {
-  lastMousePos = null;
-  engine.setHoverCell(null);
-});
-
-canvas.addEventListener('click', (ev) => {
-  if (ev.button !== 0 || scene.consumeJustDragged()) return;
-  const cell = scene.screenToCell(ev.clientX, ev.clientY);
-  if (cell) {
-    const res = engine.handleCellClick(cell[0], cell[1]);
-    if (res.action === 'build' && res.ok) {
-      const pos = scene.getGridCellScreenPos(cell[0], cell[1]);
-      const builtSpec = CONFIG.towers[engine.getState().selectedFamily];
-      worldToast.textContent = `+ ${builtSpec.label} (-${builtSpec.cost}g)`;
-      worldToast.style.left = `${pos.x}px`;
-      worldToast.style.top = `${pos.y}px`;
-      worldToast.classList.remove('hidden');
-      if (worldToastTimer !== null) window.clearTimeout(worldToastTimer);
-      worldToastTimer = window.setTimeout(() => worldToast.classList.add('hidden'), 1200);
-    }
-  } else if (engine.getState().selectedTowerId !== null) {
-    engine.selectTower(null);
+compact.addEventListener('change', dockMenu);
+dockMenu();
+const roles = { rapid: '速射', laser: '激光', frost: '减速', splash: '群攻' };
+const hintFor = (s: State) => {
+  if (s.oreTarget !== null) return '已标记金矿 · 再点取消，清空后获得 35 金';
+  if (s.focusId !== null) return '已集火 · 再点同一敌人恢复自动攻击';
+  if (armed) return '点击格子建造' + CONFIG.towers[s.selectedFamily].label + '，再点塔卡取消';
+  if (!s.wave) {
+    if (!s.towers.length) return '点绿色加号，选一座塔守住核心';
+    if (s.towers.length === 1) return '再建一座攻击塔，或点金矿标记采集';
+    return '准备好了？点击开始第 1 波';
   }
-});
-
-for (const btn of speedButtons) {
-  btn.addEventListener('click', () => {
-    const sp = Number(btn.dataset.speed) as 1 | 2 | 4;
-    engine.setSpeed(sp);
-  });
+  if (s.phase === 'wave') return '点敌人集火，点金矿采集';
+  return '下一波 ' + s.upcomingWavePreview.split(':')[0].replace('W', '') + ' · 点带 ↑ 的塔升级';
+};
+html(
+  'picks',
+  families
+    .map(
+      (f) =>
+        `<button id="buy-${f.id}" style="--accent:${f.color}">${portrait(f.id, f.color)}<b>${roles[f.id]}</b><span>${icon('coin')}${f.cost}</span></button>`,
+    )
+    .join(''),
+);
+function closePopup() {
+  pending = null;
+  managing = false;
+  scene.picking = false;
+  popup.hidden = true;
+  confirmSale = false;
+  game.setHoverCell(null);
 }
-
-for (const card of towerCards) {
-  card.addEventListener('click', () => {
-    const family = card.dataset.family as TowerFamily;
-    const hadTower = engine.getState().selectedTowerId !== null;
-    if (hadTower) engine.selectTower(null);
-    engine.setSelectedFamily(family, !hadTower);
-  });
+function cancel() {
+  closePopup();
+  armed = false;
+  game.selectTower(null);
 }
-
-btnCancelBuild.addEventListener('click', () => {
-  engine.cancelSelection();
-});
-
-btnWave.addEventListener('click', () => {
-  engine.startNextWave();
-});
-
-btnAuto.addEventListener('click', () => {
-  engine.toggleAutoWave();
-});
-
-btnCamReset.addEventListener('click', () => {
-  scene.resetCamera();
-});
-
-btnHelp.addEventListener('click', () => {
-  camHelpPopover.classList.toggle('hidden');
-});
-
-btnGuide.addEventListener('click', () => {
-  guideModal.classList.toggle('hidden');
-});
-
-btnCloseGuide.addEventListener('click', () => {
-  guideModal.classList.add('hidden');
-});
-
-guideModal.addEventListener('click', (ev) => {
-  if (ev.target === guideModal) guideModal.classList.add('hidden');
-});
-
-btnMute.addEventListener('click', () => {
-  const nextMuted = !engine.audio.isMuted();
-  engine.audio.setMuted(nextMuted);
-  btnMute.textContent = `音效: ${nextMuted ? '关' : '开'}`;
-  btnMute.setAttribute('aria-pressed', String(nextMuted));
-});
-
-btnRestart.addEventListener('click', () => {
-  const s = engine.getState();
-  if ((s.wave > 0 || s.towers.length > 0) && !restartConfirmArmed) {
-    restartConfirmArmed = true;
-    btnRestart.textContent = '确认重开?';
-    if (restartConfirmTimer !== null) window.clearTimeout(restartConfirmTimer);
-    restartConfirmTimer = window.setTimeout(() => {
-      restartConfirmArmed = false;
-      btnRestart.textContent = '重开';
-    }, 3000);
+function choose(id: TowerFamily) {
+  if (pending) {
+    buy(id);
     return;
   }
-  restartConfirmArmed = false;
-  btnRestart.textContent = '重开';
-  engine.restart();
-});
-
-btnEndRestart.addEventListener('click', () => {
-  engine.restart();
-});
-
-window.addEventListener('keydown', (ev) => {
-  if (ev.key === '1') {
-    engine.setSelectedFamily('rapid');
-    engine.selectTower(null);
-  } else if (ev.key === '2') {
-    engine.setSelectedFamily('laser');
-    engine.selectTower(null);
-  } else if (ev.key === '3') {
-    engine.setSelectedFamily('frost');
-    engine.selectTower(null);
-  } else if (ev.key === '4') {
-    engine.setSelectedFamily('splash');
-    engine.selectTower(null);
-  } else if (ev.code === 'Space') {
-    ev.preventDefault();
-    engine.startNextWave();
-  } else if (ev.key.toLowerCase() === 'u') {
-    engine.upgradeSelectedTower();
-  } else if (ev.key.toLowerCase() === 'x' || ev.key === 'Backspace') {
-    engine.sellSelectedTower();
-  } else if (ev.key.toLowerCase() === 'c') {
-    scene.resetCamera();
-  } else if (ev.key === 'Escape') {
-    engine.cancelSelection();
-  } else if (ev.key.toLowerCase() === 'r') {
-    engine.restart();
+  const toggle = armed && game.getState().selectedFamily === id;
+  cancel();
+  if (!toggle) {
+    armed = true;
+    game.setSelectedFamily(id);
   }
+}
+function buy(id: TowerFamily) {
+  if (!pending) return;
+  game.setSelectedFamily(id);
+  const p = pending;
+  closePopup();
+  oldNotice = '';
+  game.handleCellClick(...p);
+}
+function upgrade() {
+  if (game.upgradeSelectedTower()) closePopup();
+}
+function sell() {
+  if (!game.getState().selectedTowerId) return;
+  if (!confirmSale) {
+    confirmSale = true;
+    return;
+  }
+  game.sellSelectedTower();
+  cancel();
+}
+function launch() {
+  cancel();
+  game.startNextWave();
+}
+families.forEach((f) => {
+  click(f.id, () => choose(f.id));
+  click('buy-' + f.id, () => buy(f.id));
+  el('buy-' + f.id).onpointerenter = () => {
+    if (pending) game.setSelectedFamily(f.id);
+  };
 });
-
-window.__GAME_DEBUG__ = {
-  getState: () => engine.getState(),
-  getGridCellScreenPos: (gx: number, gz: number) => scene.getGridCellScreenPos(gx, gz)
+click('dismiss', cancel);
+click('sell', sell);
+click('level', upgrade);
+click('undo', () => {
+  if (game.undoBuild()) cancel();
+});
+function mapClick(e: PointerEvent) {
+  const s = game.getState();
+  const p = scene.pickTower(e, s, !!pending || armed) ?? scene.pick(e);
+  if (!p) {
+    cancel();
+    return;
+  }
+  const [x, z] = p;
+  const tower = game.cellHasTower(x, z);
+  if (tower) {
+    if (managing && s.selectedTowerId === tower.id) {
+      cancel();
+      return;
+    }
+    cancel();
+    game.handleCellClick(x, z);
+    managing = true;
+    return;
+  }
+  if (armed) {
+    const r = game.handleCellClick(x, z);
+    if (r.ok) {
+      armed = false;
+      game.setHoverCell(null);
+    }
+    return;
+  }
+  if (pending?.join() === p.join()) {
+    cancel();
+    return;
+  }
+  if (s.obstacles.some(([a, b]) => a === x && b === z)) {
+    cancel();
+    game.targetOre(x, z);
+    return;
+  }
+  const r = canvas.getBoundingClientRect();
+  const enemies = s.enemies
+    .map((unit) => {
+      const c = scene.point(unit.x, unit.z, CONFIG.enemies[unit.type].radius * 0.64);
+      return { unit, d: Math.hypot(c.x + r.left - e.clientX, c.y + r.top - e.clientY) };
+    })
+    .sort((a, b) => a.d - b.d);
+  const near = enemies[0];
+  if (
+    near &&
+    (near.d < Math.min(29, Math.max(14, canvas.clientWidth * 0.025)) ||
+      (Math.floor(near.unit.x) === x && Math.floor(near.unit.z) === z))
+  ) {
+    cancel();
+    game.targetEnemy(near.unit.id);
+    return;
+  }
+  // Validate before opening, and independently recheck at purchase time.
+  game.setHoverCell(p);
+  if (!game.getState().previewPath) {
+    closePopup();
+    game.handleCellClick(x, z);
+    return;
+  }
+  cancel();
+  pending = p;
+  scene.picking = true;
+  const recommended: TowerFamily = !s.towers.length
+    ? 'frost'
+    : s.towers.some((t) => t.family === 'laser')
+      ? 'splash'
+      : 'laser';
+  game.setSelectedFamily(recommended);
+  game.setHoverCell(p);
+}
+function renderPopup(s: State, t: State['towers'][number] | undefined) {
+  const at = pending || (managing && t ? [t.gx, t.gz] : null);
+  popup.hidden = !at;
+  if (!at) return;
+  const c = scene.point(at[0] + 0.5, at[1] + 0.5);
+  el('picks').hidden = !pending;
+  el('manage').hidden = !!pending;
+  if (pending) {
+    const preview = s.previewPath;
+    txt(
+      'pop-title',
+      preview ? '选一座炮塔  ·  路线 ' + s.pathLength + ' → ' + preview.length + ' 格' : '此格已被占用',
+    );
+    for (const f of families) {
+      disable('buy-' + f.id, f.cost > s.gold || !preview);
+      active('buy-' + f.id, s.selectedFamily === f.id);
+    }
+    const cost = CONFIG.towers[s.selectedFamily].cost;
+    txt(
+      'pop-tip',
+      !preview
+        ? '点其他空地重新选择'
+        : cost > s.gold
+          ? '还差 ' + (cost - s.gold) + ' 金 · 击杀敌人或开采金矿'
+          : notes[s.selectedFamily],
+    );
+  } else if (t) {
+    const a = CONFIG.towers[t.family],
+      max = t.level === 2;
+    txt('pop-title', a.label + '  ·  Lv.' + t.level);
+    txt(
+      'pop-tip',
+      confirmSale
+        ? '再次点出售确认 · 返还累计投入的 70%'
+        : max
+          ? '已满级 · 击杀 ' + t.kills + ' · 伤害 ' + t.totalDamage
+          : '攻击 ' +
+            a.levels[0].damage +
+            ' → ' +
+            a.levels[1].damage +
+            '　射程 ' +
+            a.levels[0].range +
+            ' → ' +
+            a.levels[1].range,
+    );
+    txt(
+      'level',
+      max
+        ? '已满级'
+        : a.upgradeCost > s.gold
+          ? '差 ' + (a.upgradeCost - s.gold) + ' 金'
+          : '↑ 升级  ' + a.upgradeCost,
+    );
+    disable('level', max || a.upgradeCost > s.gold);
+    txt('sell', (confirmSale ? '确认出售 +' : '出售 +') + Math.floor(0.7 * t.totalSpent));
+  }
+  if (compact.matches) return;
+  const pw = popup.offsetWidth,
+    ph = popup.offsetHeight,
+    H = canvas.clientHeight;
+  const x = Math.max(6, Math.min(c.x - pw / 2, canvas.clientWidth - pw - 6));
+  const gap = canvas.clientWidth < 650 ? 22 : 45;
+  const above = c.y > ph + gap + 8;
+  popup.style.left = x + 'px';
+  popup.style.top = Math.max(5, Math.min(H - ph - 5, above ? c.y - ph - gap : c.y + gap)) + 'px';
+  popup.classList.toggle('below', !above);
+  popup.style.setProperty('--arrow', Math.min(pw - 15, Math.max(15, c.x - x)) + 'px');
+}
+Object.keys(priorities).forEach((k) =>
+  click(k, () => game.setTowerPriority(game.getState().selectedTowerId!, k as TargetPriority)),
+);
+for (const n of [1, 2, 4] as const) click('btn-speed-' + n, () => game.setSpeed(n));
+click('btn-upgrade-tower', upgrade);
+click('btn-sell-tower', sell);
+click('btn-wave', launch);
+click('pause', () => game.togglePause());
+click('btn-autowave', () => game.toggleAutoWave());
+click('sound', () => {
+  game.audio.setMuted(!game.audio.isMuted());
+  game.audio.unlock();
+  html('sound', icon(game.audio.isMuted() ? 'muted' : 'sound'));
+});
+function restart() {
+  result.close();
+  game.restart();
+  cancel();
+  scene.resetCamera();
+  scene.fx = [];
+  oldNotice = '';
+}
+const resetDialog = el('resetDialog') as HTMLDialogElement;
+let resume = false;
+click('restart', () => {
+  const s = game.getState();
+  if (!s.wave && !s.towers.length) {
+    restart();
+    return;
+  }
+  el('retry').hidden = !s.canRetryWave;
+  txt('retry', s.canRetryWave ? '回到第 ' + s.retryWaveNumber + ' 波开战前' : '');
+  txt(
+    'reset-copy',
+    s.canRetryWave
+      ? '重试将恢复开战前的布防、生命和金币。重新开始将清空整局。'
+      : '重新开始将清空整局。要保留当前布防，请选择继续游戏。',
+  );
+  resume = !s.paused;
+  if (resume) game.togglePause();
+  resetDialog.showModal();
+});
+resetDialog.onclose = () => {
+  if (resume && game.getState().paused) game.togglePause();
 };
-
-requestAnimationFrame(renderHud);
+click('continue', () => resetDialog.close());
+click('resetNow', () => {
+  resume = false;
+  resetDialog.close();
+  restart();
+});
+function retry() {
+  if (!game.retryWave()) return;
+  resume = false;
+  resetDialog.close();
+  result.close();
+  scene.fx = [];
+  cancel();
+  oldNotice = '';
+}
+click('retry', retry);
+click('replay', retry);
+click('btn-end-restart', restart);
+click('help', () => {
+  helpPaused = !game.getState().paused;
+  if (helpPaused) game.togglePause();
+  guide.showModal();
+});
+guide.onclose = () => {
+  if (helpPaused) game.togglePause();
+};
+click('close-help', () => guide.close());
+result.oncancel = (e) => e.preventDefault();
+function zoom(n: number) {
+  scene.zoom = Math.max(0.72, Math.min(1.55, scene.zoom * n));
+  scene.orbit();
+  closePopup();
+}
+click('zoom-in', () => zoom(1.1));
+click('zoom-out', () => zoom(1 / 1.1));
+click('center', () => scene.resetCamera());
+canvas.onwheel = (e) => {
+  e.preventDefault();
+  zoom(e.deltaY > 0 ? 0.93 : 1.075);
+};
+canvas.oncontextmenu = (e) => e.preventDefault();
+let drag = false,
+  moved = 0;
+canvas.onpointerdown = (e) => {
+  if (e.button === 2) {
+    closePopup();
+    drag = true;
+    moved = 0;
+    canvas.setPointerCapture(e.pointerId);
+    game.setHoverCell(null);
+    return;
+  }
+  if (e.button !== 0) return;
+  oldNotice = '';
+  mapClick(e);
+};
+canvas.onpointermove = (e) => {
+  if (drag) {
+    moved += Math.abs(e.movementX) + Math.abs(e.movementY);
+    scene.angle -= e.movementX * 0.008;
+    scene.pitch = Math.max(0.58, Math.min(1.43, scene.pitch + e.movementY * 0.006));
+    scene.orbit();
+  } else if (!pending && !managing)
+    game.setHoverCell(armed || !game.getState().selectedTowerId ? scene.pick(e) : null);
+};
+canvas.onpointerleave = () => {
+  if (!pending) game.setHoverCell(null);
+};
+canvas.onpointerup = () => {
+  if (drag && moved < 4) cancel();
+  drag = false;
+};
+canvas.onpointercancel = () => {
+  drag = false;
+};
+window.onkeydown = (e) => {
+  if (resetDialog.open || guide.open || e.altKey || e.ctrlKey || e.metaKey || e.repeat) return;
+  const k = e.key.toLowerCase();
+  if (k === 'r') {
+    if (result.open) restart();
+    else el('restart').click();
+    return;
+  }
+  if (result.open) return;
+  if (k === ' ') {
+    e.preventDefault();
+    const s = game.getState();
+    if (s.paused || s.phase === 'wave') game.togglePause();
+    else launch();
+  } else if (k === 'escape') cancel();
+  else if (k === 'u') upgrade();
+  else if (k === 'x') sell();
+  else if (k === 'p') game.togglePause();
+  else if (k === 'c') scene.resetCamera();
+  else if (k === 'm') el('sound').click();
+  else if (k === '?') el('help').click();
+  else if (/^[1-4]$/.test(k)) choose(families[+k - 1].id);
+};
+const active = (id: string, b: boolean) => el(id).classList.toggle('on', b);
+function hud(s: State) {
+  const playing = s.phase === 'wave',
+    done = s.phase === 'victory' || s.phase === 'defeat';
+  const w = CONFIG.waves[Math.min(9, playing || done ? s.wave - 1 : s.wave)];
+  txt('wave', String(w.wave).padStart(2, '0'));
+  txt(
+    'phase',
+    s.paused
+      ? '已暂停'
+      : done
+        ? '已结束'
+        : playing
+          ? pending
+            ? '慢速布防'
+            : '剩余 ' + s.pending + ' 敌'
+          : '准备中',
+  );
+  txt('incoming', w.groups.map((g) => names[g.type] + ' ×' + g.count).join('　'));
+  html(
+    'track',
+    CONFIG.waves
+      .map((v) => (v.wave < w.wave ? '<i class="done"></i>' : v === w ? '<i class="now"></i>' : '<i></i>'))
+      .join(''),
+  );
+  txt('life', s.lives);
+  txt('gold', s.gold);
+  txt('kills', s.kills);
+  txt('path', '行军路线　' + s.pathLength + ' 格');
+  txt('quantity', '已建 ' + s.towers.length + ' 座');
+  const t = s.towers.find((t) => t.id === s.selectedTowerId);
+  for (const f of families) {
+    active(f.id, !t && armed && s.selectedFamily === f.id);
+    el(f.id).classList.toggle('poor', f.cost > s.gold);
+  }
+  const spec = CONFIG.towers[t?.family || s.selectedFamily];
+  const l = spec.levels[(t?.level || 1) - 1];
+  el('actions').hidden = !t;
+  el('hint').hidden = !!t;
+  if (done && (pending || managing)) closePopup();
+  renderPopup(s, t);
+  el('undo').hidden = s.undoId === null || !!pending || managing || armed;
+  txt('tower', t ? spec.label + '　Lv.' + t.level : armed || pending ? spec.label : '战场提示');
+  txt(
+    'info',
+    t ? '击杀 ' + t.kills + '  ·  伤害 ' + t.totalDamage : armed ? '[ ' + spec.hotkey + ' ]' : '1 – 4',
+  );
+  txt(
+    'attr',
+    !t && !armed && !pending
+      ? '点空地选塔 · 点已建塔升级或出售'
+      : `攻击 ${l.damage}　射程 ${l.range}　攻速 ${l.fireRate}/秒`,
+  );
+  txt('hint', armed || pending ? notes[spec.id] : '点金矿采集 +35 金 · 点敌人集火');
+  if (t) {
+    for (const k in priorities) active(k, k === t.targetPriority);
+    txt(
+      'btn-sell-tower',
+      (confirmSale ? '确认出售 +' : '出售 +') + Math.floor(t.totalSpent * CONFIG.economy.sellRefundRate),
+    );
+    txt('btn-upgrade-tower', t.level === 2 ? '已满级' : '升级 −' + spec.upgradeCost);
+    disable('btn-upgrade-tower', t.level === 2 || s.gold < spec.upgradeCost);
+  }
+  for (const n of [1, 2, 4]) active('btn-speed-' + n, n === s.speed);
+  active('btn-autowave', s.autoWave);
+  active('pause', s.paused);
+  if (el('pause').dataset.on !== String(s.paused)) {
+    el('pause').dataset.on = String(s.paused);
+    html('pause', icon(s.paused ? 'play' : 'pause'));
+  }
+  disable('btn-wave', playing || s.paused || done);
+  txt(
+    'btn-wave',
+    s.paused ? '已暂停  /  P 继续' : playing ? '第 ' + s.wave + ' 波交战中' : '▶　开始第 ' + w.wave + ' 波',
+  );
+  if (oldNotice !== s.lastNotice) {
+    oldNotice = s.lastNotice;
+    expires = performance.now() + 2500;
+    txt('notice', s.lastNotice);
+    el('notice').classList.toggle('error', s.lastNoticeError);
+  }
+  if (
+    performance.now() > expires ||
+    (armed && !s.lastNoticeError) ||
+    (!s.wave && !s.towers.length && !s.lastNoticeError)
+  ) {
+    txt('notice', hintFor(s));
+    el('notice').classList.remove('error');
+  }
+  el('notice').hidden =
+    !!pending ||
+    managing ||
+    done ||
+    (playing && performance.now() > expires && !armed && !s.focusId && s.oreTarget === null);
+  if (s.paused && !guide.open && !resetDialog.open) {
+    txt('notice', '已暂停 · 仍可布防，按 P 或点击 ▶ 继续');
+    el('notice').hidden = !!pending || managing;
+  }
+  if (done && !result.open) {
+    el('replay').hidden = !s.canRetryWave;
+    txt('replay', s.canRetryWave ? '重试第 ' + s.retryWaveNumber + ' 波' : '');
+    txt('end-title', s.phase.toUpperCase());
+    const stars = s.lives === 20 ? 3 : s.lives >= 10 ? 2 : s.lives ? 1 : 0;
+    txt('stars', '★'.repeat(stars) + '☆'.repeat(3 - stars));
+    txt(
+      'rank',
+      stars === 3
+        ? '完美防守'
+        : stars === 2
+          ? '零漏敌可获得三星'
+          : stars === 1
+            ? '保住 10 点生命可获得两星'
+            : '试试把寒霜和迫击炮放在同一弯道',
+    );
+    txt('income', '采矿收入  +' + s.oreIncome + ' 金');
+    txt('end-wave', s.wave + ' / ' + s.totalWaves);
+    txt('end-gold', s.goldEarned);
+    for (const k of ['lives', 'kills', 'leaked', 'score'] as const) txt('end-' + k, s[k]);
+    result.showModal();
+  }
+}
+Object.defineProperty(window, '__GAME_DEBUG__', {
+  value: Object.freeze({
+    getState: () => game.getState(),
+    getGridCellScreenPos: (x: number, z: number) => scene.cell(x, z),
+  }),
+});
+scene.app.on('update', (dt: number) => {
+  scene.armed = armed;
+  game.step(pending ? dt * 0.25 : dt);
+  const s = game.getState();
+  scene.draw(s, dt);
+  hud(s);
+  game.frameCount++;
+});

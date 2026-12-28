@@ -2,28 +2,151 @@
   "target": "03_reference_solution",
   "seed": "20261226",
   "strict": true,
-  "timestamp": "2026-12-26T17:20:07.149Z",
+  "timestamp": "2026-12-28T11:17:47.985Z",
+  "node": "v22.23.0",
+  "browser": "159.0.8154.113",
   "all_passed": true,
   "requirements": {
     "REQ-01": {
       "passed": true,
-      "detail": "Fixed road stayed strictly immutable (20 cells) across flank builds/sells and active wave; road tile (5,4) and obstacle (2,1) rejected with gold intact (160g)."
+      "detail": "Preview and live route 12 → 16 → 12. Active enemy changed path. Sealing exit rejected at 160 gold. Both endpoints and rock protected."
     },
     "REQ-02": {
       "passed": true,
-      "detail": "Built all 4 tower families (14 total), upgraded Lv.2 (6), 70% sell refund (160->195, +35g), Laser Lv.1 vs scout: unchilled=19 vs chilled=25.65 (1.35x)."
+      "detail": "Local shop, undo, two-click sale, focus, ore reward, reuse of cleared tile. 4 tower families, exact upgrades and refund 73 on 105. Same-level Scout damage [normal,chilled].",
+      "ratios": {
+        "laser": [
+          19,
+          25.65
+        ],
+        "splash": [
+          20,
+          27
+        ]
+      }
     },
     "REQ-03": {
       "passed": true,
-      "detail": "600ms equal-window traversal: 1x=1.24 (604ms/7f) vs 2x=2.88 (604ms/10f, 2.32x) vs 4x=5.76 (604ms/11f, 4.65x) cells; 10-wave kills=109, goldEarned=1404."
+      "speeds": [
+        {
+          "ms": 602,
+          "cells": 1.48,
+          "perSecond": 2.46
+        },
+        {
+          "ms": 622,
+          "cells": 3.12,
+          "perSecond": 5.01
+        },
+        {
+          "ms": 635,
+          "cells": 6.56,
+          "perSecond": 10.33
+        }
+      ],
+      "waves": [
+        {
+          "wave": 1,
+          "kills": 6,
+          "lives": 20,
+          "gold": 83,
+          "route": 16,
+          "towers": 3
+        },
+        {
+          "wave": 2,
+          "kills": 15,
+          "lives": 19,
+          "gold": 102,
+          "route": 16,
+          "towers": 4
+        },
+        {
+          "wave": 3,
+          "kills": 23,
+          "lives": 19,
+          "gold": 97,
+          "route": 16,
+          "towers": 4
+        },
+        {
+          "wave": 4,
+          "kills": 33,
+          "lives": 19,
+          "gold": 107,
+          "route": 16,
+          "towers": 4
+        },
+        {
+          "wave": 5,
+          "kills": 45,
+          "lives": 19,
+          "gold": 164,
+          "route": 16,
+          "towers": 5
+        },
+        {
+          "wave": 6,
+          "kills": 58,
+          "lives": 19,
+          "gold": 219,
+          "route": 16,
+          "towers": 5
+        },
+        {
+          "wave": 7,
+          "kills": 71,
+          "lives": 19,
+          "gold": 285,
+          "route": 16,
+          "towers": 6
+        },
+        {
+          "wave": 8,
+          "kills": 82,
+          "lives": 19,
+          "gold": 342,
+          "route": 16,
+          "towers": 6
+        },
+        {
+          "wave": 9,
+          "kills": 97,
+          "lives": 19,
+          "gold": 455,
+          "route": 16,
+          "towers": 7
+        },
+        {
+          "wave": 10,
+          "kills": 110,
+          "lives": 14,
+          "gold": 521,
+          "route": 16,
+          "towers": 7
+        }
+      ],
+      "detail": "1x,2x,4x travel. All 10 waves with gold ledger reconciled."
     },
     "REQ-04": {
       "passed": true,
-      "detail": "Verified VICTORY (wave 10, lives=17, kills=109, score=3709) and DEFEAT (lives=0, leaked=20, score=210) with all 6 modal DOM fields matching state."
+      "detail": "Both six-field summaries, score formula, checkpoint restoration and repeated defeat verified.",
+      "victory": {
+        "lives": 14,
+        "kills": 110,
+        "score": 3971
+      },
+      "defeat": {
+        "wave": 3,
+        "lives": 0,
+        "leaked": 20
+      }
     },
     "REQ-05": {
       "passed": true,
-      "detail": "Clean WebGL loop (playcanvas-webgl2, frameDelta=12), zero console/page errors; pre-Restart DEFEAT cleanup (sawActiveCombat=true, scene={\"towers\":1,\"enemies\":0,\"projectiles\":0,\"vfx\":0}) and Restart reset (wave=0/towers=0/lives=20/gold=260) verified."
+      "detail": "WebGL frames advanced. Combat cleanup and full reset after both endings. Touch-size viewport placement.",
+      "consoleErrors": [],
+      "pageErrors": []
     }
   }
 }

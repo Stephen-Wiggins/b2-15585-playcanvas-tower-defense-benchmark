@@ -4,7 +4,7 @@ const DIRS: GridCell[] = [
   [1, 0],
   [0, 1],
   [0, -1],
-  [-1, 0]
+  [-1, 0],
 ];
 
 function key(x: number, z: number): string {
@@ -16,7 +16,7 @@ export function findShortestPath(
   rows: number,
   blocked: Set<string>,
   start: GridCell,
-  goal: GridCell
+  goal: GridCell,
 ): GridCell[] | null {
   const startKey = key(start[0], start[1]);
   const goalKey = key(goal[0], goal[1]);
@@ -27,8 +27,8 @@ export function findShortestPath(
       x: start[0],
       z: start[1],
       g: 0,
-      f: Math.abs(goal[0] - start[0]) + Math.abs(goal[1] - start[1])
-    }
+      f: Math.abs(goal[0] - start[0]) + Math.abs(goal[1] - start[1]),
+    },
   ];
   const cameFrom = new Map<string, GridCell>();
   const gScore = new Map<string, number>([[startKey, 0]]);
@@ -87,7 +87,7 @@ export function checkPlacementPathSafety(
   candidate: GridCell,
   spawn: GridCell,
   exit: GridCell,
-  enemyCells: GridCell[]
+  enemyCells: GridCell[],
 ): GridCell[] | null {
   const testBlocked = new Set(currentBlocked);
   testBlocked.add(key(candidate[0], candidate[1]));

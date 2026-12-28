@@ -1,0 +1,8 @@
+{
+  "target": "02_starter_project",
+  "seed": 20261226,
+  "webgl_boot": true,
+  "expected_failure": "REQ-01 pathLength=0, expected 12",
+  "verified": true,
+  "rerun": "node 04_tests/negative.mjs"
+}

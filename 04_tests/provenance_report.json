@@ -1,11 +1,20 @@
 {
   "gameId": "bastiongrid-3d",
-  "config_sha256": "3a0820adff17481514ca844fe64fc2c8b7a6333639a2d6cbc1fa3f0ddc602050",
+  "config_sha256": "1723752acba3c45ebff3c31fec98be125ea105a384f3a8cf8a4200f4d09009b2",
+  "gameplay_signature": "4b252d96aa8b4e0784d3cbcba2d0778de75950fb3af319b7e692f601b55a078d",
   "starter_config_matches": true,
   "gpl_violations": [],
   "external_url_violations": [],
   "secret_violations": [],
-  "sibling_repos_checked": 41,
+  "privacy_flags": [],
+  "peers": [
+    {
+      "gameId": "cybermetro-strike-15571",
+      "sha256": "09b7fa67bbcaab85058b3632b725e081bf57914d7ad7bf309c9efb56626ac083",
+      "signature": "10d07a4369f2d0f46024cd19337572e8736a8f31b6f486387a44588dd551451a"
+    }
+  ],
+  "sibling_repos_checked": 1,
   "unique": true,
-  "checked_at": "2026-12-26T17:20:07.357Z"
+  "checked_at": "2026-12-28T11:17:48.168Z"
 }

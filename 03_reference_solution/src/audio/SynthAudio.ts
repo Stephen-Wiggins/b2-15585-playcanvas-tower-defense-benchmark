@@ -7,7 +7,9 @@ export class SynthAudio {
   unlock(): void {
     if (this.muted || this.ctx) return;
     try {
-      const AC = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      const AC =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       if (AC) {
         this.ctx = new AC();
         if (this.ctx.state === 'suspended') {

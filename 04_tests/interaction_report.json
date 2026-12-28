@@ -1,0 +1,119 @@
+{
+  "offsets": [
+    {
+      "dy": -42,
+      "tower": 1,
+      "ore": null
+    },
+    {
+      "dy": -34,
+      "tower": 1,
+      "ore": null
+    },
+    {
+      "dy": -26,
+      "tower": 1,
+      "ore": null
+    },
+    {
+      "dy": -18,
+      "tower": 1,
+      "ore": null
+    }
+  ],
+  "checkpoints": [
+    {
+      "afterRetry": 1,
+      "canRetryWave": false,
+      "buttonVisible": false
+    },
+    {
+      "restartedWave": 2,
+      "buttonVisible": true
+    }
+  ],
+  "mobile": [
+    {
+      "width": 390,
+      "height": 844,
+      "x": 0,
+      "z": 0,
+      "menuHeight": 98,
+      "overlap": 0
+    },
+    {
+      "width": 390,
+      "height": 844,
+      "x": 11,
+      "z": 0,
+      "menuHeight": 98,
+      "overlap": 0
+    },
+    {
+      "width": 390,
+      "height": 844,
+      "x": 0,
+      "z": 8,
+      "menuHeight": 98,
+      "overlap": 0
+    },
+    {
+      "width": 390,
+      "height": 844,
+      "x": 11,
+      "z": 8,
+      "menuHeight": 98,
+      "overlap": 0
+    },
+    {
+      "width": 390,
+      "height": 844,
+      "x": 5,
+      "z": 4,
+      "menuHeight": 98,
+      "overlap": 0
+    },
+    {
+      "width": 375,
+      "height": 667,
+      "x": 0,
+      "z": 0,
+      "menuHeight": 98,
+      "overlap": 0
+    },
+    {
+      "width": 375,
+      "height": 667,
+      "x": 11,
+      "z": 0,
+      "menuHeight": 98,
+      "overlap": 0
+    },
+    {
+      "width": 375,
+      "height": 667,
+      "x": 0,
+      "z": 8,
+      "menuHeight": 98,
+      "overlap": 0
+    },
+    {
+      "width": 375,
+      "height": 667,
+      "x": 11,
+      "z": 8,
+      "menuHeight": 98,
+      "overlap": 0
+    },
+    {
+      "width": 375,
+      "height": 667,
+      "x": 5,
+      "z": 4,
+      "menuHeight": 98,
+      "overlap": 0
+    }
+  ],
+  "errors": [],
+  "passed": true
+}

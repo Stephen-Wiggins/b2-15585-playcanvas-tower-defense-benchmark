@@ -9,19 +9,13 @@ import type {
   PlacedTower,
   ShotVisualEvent,
   TargetPriority,
-  TowerFamily
+  TowerFamily,
 } from '../types';
-import { type GridCell } from './astar';
+import { checkPlacementPathSafety, findShortestPath, type GridCell } from './astar';
 import { parseSeedFromUrl, SeededRng } from './rng';
 import { SynthAudio } from '../audio/SynthAudio';
 
 export const CONFIG = rawConfig as unknown as GameConfig;
-export const COMBAT_DAMAGE_SCALE = 1;
-
-export function getEffectiveTowerDamage(family: TowerFamily, level: number): number {
-  const idx = Math.max(0, Math.min(1, level - 1));
-  return Number((CONFIG.towers[family].levels[idx].damage * COMBAT_DAMAGE_SCALE).toFixed(2));
-}
 
 interface PendingSpawn {
   type: EnemyType;
@@ -41,14 +35,11 @@ export class GameEngine {
   private goldEarned = 0;
   private kills = 0;
   private leaked = 0;
-  private leakedByType: Partial<Record<EnemyType, number>> = {};
   private speed: 1 | 2 | 4 = 1;
   private autoWave = false;
   private paused = false;
 
   private selectedFamily: TowerFamily = 'rapid';
-  private buildArmed = true;
-  private explicitCardPick = false;
   private selectedTowerId: number | null = null;
   private hoverCell: [number, number] | null = null;
   private hoverCanBuild = false;
@@ -56,7 +47,6 @@ export class GameEngine {
 
   private towers: PlacedTower[] = [];
   private blocked = new Set<string>();
-  private roadKeys = new Set<string>(CONFIG.grid.fixedPath.map(([x, z]) => `${x},${z}`));
   private mainPath: GridCell[] = [];
 
   private enemies: ActiveEnemy[] = [];
@@ -70,7 +60,7 @@ export class GameEngine {
   private nextProjId = 1;
   private accumulator = 0;
 
-  private lastNotice = '就绪：敌军沿固定石板路线推进（不可改道），请点击道路两侧空地建塔，[Space] 开启第 1 波。';
+  private lastNotice = '点亮起的格子选塔，沿路拦住敌军';
   private lastNoticeError = false;
 
   frameCount = 0;
@@ -87,7 +77,58 @@ export class GameEngine {
     this.recomputeMainPath();
   }
 
+  private ore: GameStateSnapshot['ore'] = [];
+  private oreTarget: number | null = null;
+  private oreIncome = 0;
+  private focusId: number | null = null;
+  private undoId: number | null = null;
+
+  // The most recent uncommitted build may be reversed in the planning phase.
+  undoBuild() {
+    const t = this.towers.at(-1);
+    if (this.phase !== 'ready' || !t || t.id !== this.undoId || t.level !== 1) return false;
+    this.towers.pop();
+    this.oreTarget = null;
+    this.gold += t.totalSpent;
+    this.totalSpent -= t.totalSpent;
+    this.blocked.delete([t.gx, t.gz].join());
+    this.recomputeMainPath();
+    this.undoId = null;
+    this.selectedTowerId = null;
+    this.setHoverCell(null);
+    this.setNotice('已撤销建造，全额退回 ' + t.totalSpent + ' 金');
+    return true;
+  }
+
+  targetEnemy(id: number) {
+    this.oreTarget = null;
+    this.focusId = this.focusId === id ? null : id;
+    this.setNotice(this.focusId ? '已锁定目标，射程内的炮塔优先集火' : '恢复自动索敌');
+  }
+  targetOre(x: number, z: number) {
+    const index = this.ore.findIndex((r) => r.x === x && r.z === z && r.hp > 0);
+    if (index < 0) return;
+    if (this.oreTarget === index) {
+      this.oreTarget = null;
+      this.setNotice('已取消采矿');
+      return;
+    }
+    if (
+      !this.towers.some(
+        (t) => Math.hypot(t.gx - x, t.gz - z) <= CONFIG.towers[t.family].levels[t.level - 1].range,
+      )
+    ) {
+      this.setNotice('没有炮塔能打到矿石，先在附近建塔', true);
+      return;
+    }
+    this.focusId = null;
+    this.oreTarget = index;
+    this.setNotice(this.phase === 'ready' ? '已标记金矿，开波后附近炮塔优先采矿' : '优先采矿，再点一次取消');
+  }
   private seedObstacles(): void {
+    this.ore = CONFIG.grid.obstacles.map(([x, z]) => ({ x, z, hp: CONFIG.economy.oreHp }));
+    this.oreTarget = this.focusId = this.undoId = null;
+    this.oreIncome = 0;
     this.blocked.clear();
     for (const [ox, oz] of CONFIG.grid.obstacles) {
       this.blocked.add(`${ox},${oz}`);
@@ -95,7 +136,9 @@ export class GameEngine {
   }
 
   private recomputeMainPath(): void {
-    this.mainPath = CONFIG.grid.fixedPath.map(([x, z]): GridCell => [x, z]);
+    const { cols, rows, spawn, exit } = CONFIG.grid;
+    const p = findShortestPath(cols, rows, this.blocked, spawn, exit);
+    this.mainPath = p ?? [spawn, exit];
   }
 
   private setNotice(text: string, isError = false): void {
@@ -103,32 +146,10 @@ export class GameEngine {
     this.lastNoticeError = isError;
   }
 
-  setSelectedFamily(family: TowerFamily, fromCardClick = false): void {
-    if (fromCardClick && this.selectedTowerId === null && this.buildArmed && this.explicitCardPick && this.selectedFamily === family) {
-      this.buildArmed = false;
-      this.hoverCanBuild = false;
-      this.previewPath = null;
-      this.setNotice('已退出建造选中 · 点击下方炮塔卡可重新建造');
-      return;
-    }
+  setSelectedFamily(family: TowerFamily): void {
     this.selectedFamily = family;
-    this.buildArmed = true;
-    if (fromCardClick) {
-      this.explicitCardPick = true;
-    }
     if (this.hoverCell) {
       this.setHoverCell(this.hoverCell[0], this.hoverCell[1]);
-    }
-  }
-
-  cancelSelection(): void {
-    const hadAny = this.selectedTowerId !== null || this.buildArmed;
-    this.selectedTowerId = null;
-    this.buildArmed = false;
-    this.hoverCanBuild = false;
-    this.previewPath = null;
-    if (hadAny) {
-      this.setNotice('已取消选中');
     }
   }
 
@@ -142,8 +163,8 @@ export class GameEngine {
     const cell: [number, number] | null = Array.isArray(arg1)
       ? arg1
       : typeof arg1 === 'number' && typeof arg2 === 'number'
-      ? [arg1, arg2]
-      : null;
+        ? [arg1, arg2]
+        : null;
 
     if (!cell) {
       this.hoverCell = null;
@@ -154,17 +175,32 @@ export class GameEngine {
 
     const [gx, gz] = cell;
     this.hoverCell = [gx, gz];
-    const { spawn, exit } = CONFIG.grid;
+    const { cols, rows, spawn, exit } = CONFIG.grid;
     const key = `${gx},${gz}`;
     const isEndpoint = (gx === spawn[0] && gz === spawn[1]) || (gx === exit[0] && gz === exit[1]);
 
-    if (isEndpoint || this.roadKeys.has(key) || this.blocked.has(key) || this.cellHasTower(gx, gz) || !this.buildArmed) {
+    if (isEndpoint || this.blocked.has(key) || this.cellHasTower(gx, gz)) {
       this.hoverCanBuild = false;
       this.previewPath = null;
       return;
     }
 
-    this.previewPath = null;
+    const enemyCells: GridCell[] = this.enemies.map((e) => [Math.floor(e.x), Math.floor(e.z)]);
+    const candPath = checkPlacementPathSafety(
+      cols,
+      rows,
+      this.getBlockedSet(),
+      [gx, gz],
+      spawn,
+      exit,
+      enemyCells,
+    );
+    if (!candPath) {
+      this.hoverCanBuild = false;
+      this.previewPath = null;
+      return;
+    }
+    this.previewPath = candPath;
     this.hoverCanBuild = this.gold >= CONFIG.towers[this.selectedFamily].cost && !this.isEnded();
   }
 
@@ -172,14 +208,11 @@ export class GameEngine {
     const t = this.towers.find((x) => x.id === towerId);
     if (!t) return false;
     t.targetPriority = priority;
-    const spec = CONFIG.towers[t.family];
-    const best = this.pickTargetForTower(t, spec.levels[t.level - 1].range);
-    t.targetEnemyId = best ? best.id : null;
     const labels: Record<TargetPriority, string> = {
       first: '先锋优先',
       strongest: '最高血量',
       lowest_hp: '残血优先',
-      closest: '最近距离'
+      closest: '最近距离',
     };
     this.setNotice(`#${t.id} 索敌策略已切换为「${labels[priority]}」`);
     return true;
@@ -200,6 +233,10 @@ export class GameEngine {
     this.setNotice(this.paused ? '已暂停' : '继续推演');
   }
 
+  private getBlockedSet(): Set<string> {
+    return new Set(this.blocked);
+  }
+
   cellHasTower(gx: number, gz: number): PlacedTower | undefined {
     return this.towers.find((t) => t.gx === gx && t.gz === gz);
   }
@@ -215,18 +252,10 @@ export class GameEngine {
     if (existing) {
       this.selectedTowerId = existing.id;
       const spec = CONFIG.towers[existing.family];
-      this.setNotice(`选中 #${existing.id} ${spec.label} (Lv.${existing.level})，可升级、改策略、拆除或按 [Esc]/右键取消。`);
+      this.setNotice(
+        `选中 #${existing.id} ${spec.label} (Lv.${existing.level})，可升级、改策略或 70% 折价拆除。`,
+      );
       return { action: 'select', ok: true };
-    }
-
-    if (!this.buildArmed) {
-      if (this.selectedTowerId !== null) {
-        this.selectedTowerId = null;
-        this.setNotice('已取消选中炮塔');
-        return { action: 'deselect', ok: true };
-      }
-      this.setNotice('请先在下方选择要建造的炮塔 [1-4]');
-      return { action: 'no_build_mode', ok: false };
     }
 
     if (this.isEnded()) {
@@ -234,23 +263,42 @@ export class GameEngine {
       return { action: 'ended', ok: false };
     }
 
-    if (this.blocked.has(`${gx},${gz}`) || (gx === spawn[0] && gz === spawn[1]) || (gx === exit[0] && gz === exit[1])) {
+    if (
+      this.blocked.has(`${gx},${gz}`) ||
+      (gx === spawn[0] && gz === spawn[1]) ||
+      (gx === exit[0] && gz === exit[1])
+    ) {
       this.audio.playReject();
-      this.setNotice('出入口、基地核心或黑曜石障碍格禁止建造炮塔！', true);
+      this.setNotice('出入口、基地核心或岩柱障碍格禁止建造炮塔！', true);
       return { action: 'blocked_tile', ok: false };
-    }
-
-    if (this.roadKeys.has(`${gx},${gz}`)) {
-      this.audio.playReject();
-      this.setNotice('敌军路线固定不可建造或改道 · 请在道路两侧空地建造炮塔！', true);
-      return { action: 'blocked_road', ok: false };
     }
 
     const spec = CONFIG.towers[this.selectedFamily];
     if (this.gold < spec.cost) {
       this.audio.playReject();
-      this.setNotice(`还差 ${spec.cost - this.gold} 金币：建造 ${spec.label} 需 ${spec.cost}g`, true);
+      this.setNotice(`金币不足：建造 ${spec.label} 需要 ${spec.cost}g（当前 ${this.gold}g）`, true);
       return { action: 'no_gold', ok: false };
+    }
+
+    const enemyCells: GridCell[] = this.enemies.map((e) => [Math.floor(e.x), Math.floor(e.z)]);
+    if (enemyCells.some(([x, z]) => gx === x && gz === z)) {
+      this.audio.playReject();
+      this.setNotice('敌军正在通过此格，请选择其他位置。', true);
+      return { action: 'occupied', ok: false };
+    }
+    const newMainPath = checkPlacementPathSafety(
+      cols,
+      rows,
+      this.getBlockedSet(),
+      [gx, gz],
+      spawn,
+      exit,
+      enemyCells,
+    );
+    if (!newMainPath) {
+      this.audio.playReject();
+      this.setNotice(`无法在 (${gx},${gz}) 建塔：会完全堵死通行路径！金币未扣除。`, true);
+      return { action: 'blocked_path', ok: false };
     }
 
     this.blocked.add(`${gx},${gz}`);
@@ -268,13 +316,16 @@ export class GameEngine {
       cooldown: 0,
       yaw: 0,
       recoil: 0,
-      kills: 0
+      kills: 0,
     };
     this.towers.push(tower);
+    this.undoId = this.phase === 'ready' ? tower.id : null;
     this.selectedTowerId = tower.id;
+    this.mainPath = newMainPath;
+    this.rerouteActiveEnemies();
     if (this.hoverCell) this.setHoverCell(this.hoverCell);
     this.audio.playBuild();
-    this.setNotice(`已建造 ${spec.label} 于 (${gx},${gz})（固定路线保持 ${this.mainPath.length} 格不变）。`);
+    this.setNotice(`已建造 ${spec.label} 于 (${gx},${gz})，路线更新为 ${this.mainPath.length} 格。`);
     return { action: 'build', ok: true };
   }
 
@@ -290,13 +341,14 @@ export class GameEngine {
     const spec = CONFIG.towers[t.family];
     if (this.gold < spec.upgradeCost) {
       this.audio.playReject();
-      this.setNotice(`还差 ${spec.upgradeCost - this.gold} 金币：升级需 ${spec.upgradeCost}g`, true);
+      this.setNotice(`金币不足：升级需 ${spec.upgradeCost}g（当前 ${this.gold}g）`, true);
       return false;
     }
     this.gold -= spec.upgradeCost;
     this.totalSpent += spec.upgradeCost;
     t.totalSpent += spec.upgradeCost;
     t.level = 2;
+    if (this.undoId === t.id) this.undoId = null;
     this.audio.playUpgrade();
     this.setNotice(`${spec.label} #${t.id} 已升阶至 Lv.2！`);
     return true;
@@ -309,13 +361,41 @@ export class GameEngine {
     const t = this.towers[idx];
     const refund = Math.floor(t.totalSpent * CONFIG.economy.sellRefundRate);
     this.towers.splice(idx, 1);
+    if (this.undoId === t.id) this.undoId = null;
+    const ore = this.oreTarget === null ? null : this.ore[this.oreTarget];
+    if (
+      ore &&
+      !this.towers.some(
+        (a) => Math.hypot(a.gx - ore.x, a.gz - ore.z) <= CONFIG.towers[a.family].levels[a.level - 1].range,
+      )
+    )
+      this.oreTarget = null;
     this.blocked.delete(`${t.gx},${t.gz}`);
     this.gold += refund;
     this.selectedTowerId = null;
+    this.recomputeMainPath();
+    this.rerouteActiveEnemies();
     if (this.hoverCell) this.setHoverCell(this.hoverCell);
     this.audio.playSell();
-    this.setNotice(`已拆除 #${t.id}，按 70% 折价返还 ${refund}g。`);
+    this.setNotice(`已拆除 #${t.id}，按 70% 折价返还 ${refund}g，路径已重算。`);
     return refund;
+  }
+
+  private rerouteActiveEnemies(): void {
+    const { cols, rows, exit } = CONFIG.grid;
+    for (const enemy of this.enemies) {
+      const cx = Math.max(0, Math.min(cols - 1, Math.floor(enemy.x)));
+      const cz = Math.max(0, Math.min(rows - 1, Math.floor(enemy.z)));
+      const newPath = findShortestPath(cols, rows, this.blocked, [cx, cz], exit);
+      if (newPath && newPath.length > 0) {
+        enemy.path = newPath;
+        // Return to the cell axis only on a turn. Never cut a diagonal through a tower.
+        const next = newPath[1];
+        const straight =
+          next && (next[0] === cx ? Math.abs(enemy.x - cx - 0.5) : Math.abs(enemy.z - cz - 0.5)) < 0.001;
+        enemy.pathIndex = straight ? 1 : 0;
+      }
+    }
   }
 
   startNextWave(): boolean {
@@ -326,35 +406,18 @@ export class GameEngine {
       return false;
     }
 
+    this.checkpoint = this.savePlanning();
+    this.undoId = null;
     this.wave += 1;
     this.phase = 'wave';
     this.spawnQueue = [];
     const waveDef = CONFIG.waves[this.wave - 1];
-    // Enforce clean spatial headway so heavy siege units never overlap at the gate/first bend
-    // and faster pursuing groups wait before catching slower tanks.
-    const minIntervalByType: Record<EnemyType, number> = {
-      scout: 0.52,
-      sprinter: 0.46,
-      trooper: 0.62,
-      armored: 1.08,
-      shielded: 0.68,
-      golem: 1.24,
-      boss: 1.6
-    };
-    for (let gi = 0; gi < waveDef.groups.length; gi++) {
-      const g = waveDef.groups[gi];
-      if (gi > 0 && this.spawnQueue.length > 0) {
-        const prevType = waveDef.groups[gi - 1].type;
-        const prevSpeed = CONFIG.enemies[prevType].speed;
-        const nextSpeed = CONFIG.enemies[g.type].speed;
-        const groupGap = nextSpeed > prevSpeed + 0.35 ? 2.1 : 0.85;
-        this.spawnQueue[this.spawnQueue.length - 1].wait += groupGap;
-      }
-      const interval = Math.max(g.interval, minIntervalByType[g.type]);
+    for (const g of waveDef.groups) {
       for (let i = 0; i < g.count; i++) {
-        this.spawnQueue.push({ type: g.type, wait: interval });
+        this.spawnQueue.push({ type: g.type, wait: g.interval });
       }
     }
+    this.autoWaveCooldown = 0;
     this.spawnTimer = 0.05;
     this.audio.playWaveStart();
     this.setNotice(`第 ${this.wave} / ${CONFIG.waves.length} 波敌军已进场！`);
@@ -369,7 +432,10 @@ export class GameEngine {
   }
 
   private finishTerminalPhase(outcome: 'victory' | 'defeat'): void {
+    this.oreTarget = this.focusId = null;
     this.phase = outcome;
+    this.setHoverCell(null);
+    this.selectedTowerId = null;
     this.clearCombatEntities();
     if (outcome === 'victory') {
       this.audio.playVictory();
@@ -380,7 +446,40 @@ export class GameEngine {
     }
   }
 
+  // Replaying a wave restores the complete ledger and ore, including partial damage.
+  private savePlanning() {
+    return {
+      gold: this.gold,
+      lives: this.lives,
+      kills: this.kills,
+      leaked: this.leaked,
+      totalSpent: this.totalSpent,
+      goldEarned: this.goldEarned,
+      wave: this.wave,
+      nextTowerId: this.nextTowerId,
+      nextEnemyId: this.nextEnemyId,
+      nextProjId: this.nextProjId,
+      towers: this.towers.map((t) => ({ ...t })),
+      blocked: new Set(this.blocked),
+      damageSamples: this.damageSamples.map((d) => ({ ...d })),
+      rng: this.rng.clone(),
+      ore: this.ore.map((o) => ({ ...o })),
+      oreIncome: this.oreIncome,
+      undoId: this.undoId,
+    };
+  }
+  private checkpoint: ReturnType<GameEngine['savePlanning']> | null = null;
+  retryWave() {
+    if (!this.checkpoint) return false;
+    const before = this.checkpoint;
+    this.restart();
+    Object.assign(this, before);
+    this.recomputeMainPath();
+    this.setNotice('已回到第 ' + (this.wave + 1) + ' 波之前，可以重新布防');
+    return true;
+  }
   restart(): void {
+    this.checkpoint = null;
     this.rng = new SeededRng(this.seed);
     this.phase = 'ready';
     this.wave = 0;
@@ -390,10 +489,11 @@ export class GameEngine {
     this.goldEarned = 0;
     this.kills = 0;
     this.leaked = 0;
-    this.leakedByType = {};
     this.paused = false;
-    this.buildArmed = true;
-    this.explicitCardPick = false;
+    this.speed = 1;
+    this.autoWave = false;
+    this.selectedFamily = 'rapid';
+    this.nextTowerId = this.nextEnemyId = this.nextProjId = 1;
     this.selectedTowerId = null;
     this.hoverCell = null;
     this.hoverCanBuild = false;
@@ -406,19 +506,28 @@ export class GameEngine {
     this.accumulator = 0;
     this.damageSamples = [];
     this.recomputeMainPath();
-    this.setNotice('全盘已清零复位（wave=0, lives=20, gold=260）。');
+    this.setNotice('防线已重置，准备部署');
   }
 
   private isEnded(): boolean {
     return this.phase === 'victory' || this.phase === 'defeat';
   }
 
+  private hoverSignature = '';
   step(realDt: number): void {
+    if (this.hoverCell) {
+      const current =
+        this.gold + '|' + this.enemies.map((e) => Math.floor(e.x) + 12 * Math.floor(e.z)).join(',');
+      if (this.hoverSignature !== current) {
+        this.hoverSignature = current;
+        this.setHoverCell(this.hoverCell);
+      }
+    }
     for (const t of this.towers) {
       if (t.recoil > 0) t.recoil = Math.max(0, t.recoil - realDt * 6);
     }
     if (this.paused || this.isEnded()) return;
-    const clamped = Math.min(realDt, 0.25);
+    const clamped = Math.min(realDt, 0.24);
     const simTime = clamped * this.speed;
     this.accumulator += simTime;
 
@@ -448,8 +557,10 @@ export class GameEngine {
     this.updateTowers(dt);
     this.updateProjectiles(dt);
     this.cleanupDeadEnemies();
+    if (this.focusId !== null && !this.enemies.some((e) => e.id === this.focusId)) this.focusId = null;
 
     if (this.spawnQueue.length === 0 && this.enemies.length === 0) {
+      this.projectiles.length = 0;
       if (this.wave >= CONFIG.waves.length) {
         this.finishTerminalPhase('victory');
       } else if (this.autoWave) {
@@ -460,6 +571,7 @@ export class GameEngine {
         }
       } else {
         this.phase = 'ready';
+        this.autoWaveCooldown = 0;
         this.setNotice(`第 ${this.wave} 波击退完成！按 [Space] 开启下一波。`);
       }
     }
@@ -469,7 +581,10 @@ export class GameEngine {
     const spec = CONFIG.enemies[type];
     const [sx, sz] = CONFIG.grid.spawn;
     const jitter = (this.rng.next() - 0.5) * 0.06;
-    const path = this.mainPath.length > 0 ? this.mainPath.map((c): GridCell => [c[0], c[1]]) : [CONFIG.grid.spawn, CONFIG.grid.exit];
+    const path =
+      this.mainPath.length > 0
+        ? this.mainPath.map((c): GridCell => [c[0], c[1]])
+        : [CONFIG.grid.spawn, CONFIG.grid.exit];
     this.enemies.push({
       id: this.nextEnemyId++,
       type,
@@ -484,19 +599,15 @@ export class GameEngine {
       radius: spec.radius,
       yaw: Math.PI / 2,
       chillTimer: 0,
-      hitFlash: 0,
       slowFactor: 1,
       path,
-      pathIndex: path.length > 1 ? 1 : 0
+      pathIndex: path.length > 1 ? 1 : 0,
     });
   }
 
   private updateEnemies(dt: number): void {
     for (let i = this.enemies.length - 1; i >= 0; i--) {
       const e = this.enemies[i];
-      if (e.hitFlash > 0) {
-        e.hitFlash = Math.max(0, e.hitFlash - dt);
-      }
       if (e.chillTimer > 0) {
         e.chillTimer = Math.max(0, e.chillTimer - dt);
         if (e.chillTimer === 0) e.slowFactor = 1;
@@ -530,7 +641,6 @@ export class GameEngine {
       if (e.pathIndex >= e.path.length) {
         this.lives = Math.max(0, this.lives - e.livesCost);
         this.leaked += 1;
-        this.leakedByType[e.type] = (this.leakedByType[e.type] ?? 0) + 1;
         this.enemies.splice(i, 1);
         if (this.lives <= 0) {
           this.finishTerminalPhase('defeat');
@@ -546,7 +656,7 @@ export class GameEngine {
     synergyChill: boolean,
     family: TowerFamily,
     towerLevel: number,
-    sourceTowerId?: number
+    sourceTowerId?: number,
   ): void {
     const chilled = enemy.chillTimer > 0;
     const chilledMult = synergyChill && chilled ? CONFIG.economy.chilledSynergyMultiplier : 1;
@@ -554,7 +664,15 @@ export class GameEngine {
     const dmg = Math.max(1, rawDamage * chilledMult * armorMult);
     const hpBefore = Number(enemy.hp.toFixed(2));
     enemy.hp -= dmg;
-    enemy.hitFlash = 0.085;
+    if (chilledMult > 1 && enemy.hp > 0)
+      this.visualEvents.push({
+        kind: 'bonus',
+        fromX: enemy.x,
+        fromZ: enemy.z,
+        toX: enemy.x,
+        toZ: enemy.z,
+        color: '#81ffff',
+      });
 
     if (sourceTowerId !== undefined) {
       const tower = this.towers.find((t) => t.id === sourceTowerId);
@@ -565,9 +683,13 @@ export class GameEngine {
     }
 
     const famBucketCount = this.damageSamples.filter(
-      (s) => s.family === family && s.towerLevel === towerLevel && s.chilled === chilled && s.enemyType === enemy.type
+      (s) =>
+        s.family === family &&
+        s.towerLevel === towerLevel &&
+        s.chilled === chilled &&
+        s.enemyType === enemy.type,
     ).length;
-    if (famBucketCount < 3 && this.damageSamples.length < 80) {
+    if (famBucketCount < 3 && this.damageSamples.length < 300) {
       this.damageSamples.push({
         family,
         towerLevel,
@@ -575,35 +697,24 @@ export class GameEngine {
         chilled,
         damageDealt: Number(dmg.toFixed(2)),
         hpBefore,
-        hpAfter: Number(enemy.hp.toFixed(2))
+        hpAfter: Number(enemy.hp.toFixed(2)),
       });
     }
   }
 
-  private scoreTarget(e: ActiveEnemy, tx: number, tz: number, priority: TargetPriority, family: TowerFamily): number {
+  private scoreTarget(
+    e: ActiveEnemy,
+    tx: number,
+    tz: number,
+    priority: TargetPriority,
+    family: TowerFamily,
+  ): number {
     const frostBias = e.chillTimer === 0 && family === 'frost' ? 5000 : 0;
     if (priority === 'strongest') return frostBias + e.hp;
     if (priority === 'lowest_hp') return frostBias + (10000 - e.hp);
     if (priority === 'closest') return frostBias + (100 - Math.hypot(e.x - tx, e.z - tz));
-    return frostBias + e.pathIndex * 100 - Math.hypot(e.x - (e.path[e.pathIndex]?.[0] ?? e.x), e.z - (e.path[e.pathIndex]?.[1] ?? e.z));
-  }
-
-  private pickTargetForTower(t: PlacedTower, range: number): ActiveEnemy | null {
-    const tx = t.gx + 0.5;
-    const tz = t.gz + 0.5;
-    let best: ActiveEnemy | null = null;
-    let bestScore = -Infinity;
-    for (const e of this.enemies) {
-      if (e.hp <= 0) continue;
-      if (Math.hypot(e.x - tx, e.z - tz) <= range) {
-        const score = this.scoreTarget(e, tx, tz, t.targetPriority, t.family);
-        if (score > bestScore) {
-          bestScore = score;
-          best = e;
-        }
-      }
-    }
-    return best;
+    const [x, z] = e.path[e.pathIndex];
+    return frostBias - (e.path.length - e.pathIndex - 1) - Math.hypot(e.x - x - 0.5, e.z - z - 0.5);
   }
 
   private updateTowers(dt: number): void {
@@ -614,8 +725,59 @@ export class GameEngine {
       const tx = t.gx + 0.5;
       const tz = t.gz + 0.5;
 
-      const best = this.pickTargetForTower(t, lvl.range);
-      t.targetEnemyId = best ? best.id : null;
+      const ore = this.oreTarget === null ? null : this.ore[this.oreTarget];
+      if (ore && Math.hypot(t.gx - ore.x, t.gz - ore.z) <= lvl.range) {
+        t.yaw = Math.atan2(ore.x - t.gx, ore.z - t.gz);
+        if (t.cooldown > 0) continue;
+        t.cooldown = 1 / lvl.fireRate;
+        t.recoil = 1;
+        this.audio.playShot(t.family);
+        ore.hp = Math.max(0, ore.hp - lvl.damage);
+        this.visualEvents.push({
+          kind: 'laser',
+          fromX: tx,
+          fromZ: tz,
+          toX: ore.x + 0.5,
+          toZ: ore.z + 0.5,
+          color: spec.color,
+        });
+        if (!ore.hp) {
+          this.oreTarget = null;
+          this.blocked.delete([ore.x, ore.z].join());
+          this.recomputeMainPath();
+          this.rerouteActiveEnemies();
+          const bonus = CONFIG.economy.oreReward;
+          this.gold += bonus;
+          this.oreIncome += bonus;
+          this.visualEvents.push({
+            kind: 'reward',
+            fromX: tx,
+            fromZ: tz,
+            toX: ore.x + 0.5,
+            toZ: ore.z + 0.5,
+            radius: bonus,
+            color: '#ffe16b',
+          });
+          this.audio.playSell();
+          this.setNotice('金矿清空  +' + bonus + ' 金 · 空地可以建塔了');
+        }
+        continue;
+      }
+      let best: ActiveEnemy | null = null;
+      let bestScore = -Infinity;
+      for (const e of this.enemies) {
+        if (e.hp <= 0) continue;
+        const d = Math.hypot(e.x - tx, e.z - tz);
+        if (d <= lvl.range) {
+          const score =
+            e.id === this.focusId ? Infinity : this.scoreTarget(e, tx, tz, t.targetPriority, t.family);
+          if (score > bestScore) {
+            bestScore = score;
+            best = e;
+          }
+        }
+      }
+
       if (!best) continue;
       t.yaw = Math.atan2(best.x - tx, best.z - tz);
       if (t.cooldown > 0) continue;
@@ -624,21 +786,38 @@ export class GameEngine {
       t.recoil = 1;
       this.audio.playShot(t.family);
 
-      const effectiveDmg = getEffectiveTowerDamage(t.family, t.level);
       if (t.family === 'laser') {
-        this.applyDamage(best, effectiveDmg, true, t.family, t.level, t.id);
-        this.visualEvents.push({ kind: 'laser', fromX: tx, fromZ: tz, toX: best.x, toZ: best.z, color: spec.color });
+        this.applyDamage(best, lvl.damage, true, t.family, t.level, t.id);
+        this.visualEvents.push({
+          kind: 'laser',
+          fromX: tx,
+          fromZ: tz,
+          toX: best.x,
+          toZ: best.z,
+          color: spec.color,
+        });
       } else if (t.family === 'frost') {
         const aoe = lvl.aoeRadius ?? 1.6;
         for (const e of this.enemies) {
           if (e.hp <= 0) continue;
-          if (Math.hypot(e.x - tx, e.z - tz) <= lvl.range + 0.25 && Math.hypot(e.x - best.x, e.z - best.z) <= aoe) {
+          if (
+            Math.hypot(e.x - tx, e.z - tz) <= lvl.range + 0.25 &&
+            Math.hypot(e.x - best.x, e.z - best.z) <= aoe
+          ) {
             e.chillTimer = Math.max(e.chillTimer, lvl.slowDuration ?? 2.6);
             e.slowFactor = Math.min(e.slowFactor, lvl.slowFactor ?? 0.48);
-            this.applyDamage(e, effectiveDmg, false, t.family, t.level, t.id);
+            this.applyDamage(e, lvl.damage, false, t.family, t.level, t.id);
           }
         }
-        this.visualEvents.push({ kind: 'frost', fromX: tx, fromZ: tz, toX: best.x, toZ: best.z, radius: aoe, color: spec.color });
+        this.visualEvents.push({
+          kind: 'frost',
+          fromX: tx,
+          fromZ: tz,
+          toX: best.x,
+          toZ: best.z,
+          radius: aoe,
+          color: spec.color,
+        });
       } else {
         const totalDist = Math.max(0.2, Math.hypot(best.x - tx, best.z - tz));
         this.projectiles.push({
@@ -650,7 +829,7 @@ export class GameEngine {
           yOffset: 0.7,
           targetId: best.id,
           sourceTowerId: t.id,
-          damage: effectiveDmg,
+          damage: lvl.damage,
           speed: lvl.projectileSpeed ?? 15,
           splashRadius: lvl.splashRadius ?? 0,
           synergyChill: spec.synergyChill,
@@ -658,9 +837,16 @@ export class GameEngine {
           isMortar: (lvl.splashRadius ?? 0) > 0,
           totalDist,
           traveled: 0,
-          color: spec.color
+          color: spec.color,
         });
-        this.visualEvents.push({ kind: 'muzzle', fromX: tx, fromZ: tz, toX: best.x, toZ: best.z, color: spec.color });
+        this.visualEvents.push({
+          kind: 'muzzle',
+          fromX: tx,
+          fromZ: tz,
+          toX: best.x,
+          toZ: best.z,
+          color: spec.color,
+        });
       }
     }
   }
@@ -685,10 +871,17 @@ export class GameEngine {
               this.applyDamage(e, p.damage, p.synergyChill, 'splash', p.towerLevel, p.sourceTowerId);
             }
           }
-          this.visualEvents.push({ kind: 'splash', fromX: target.x, fromZ: target.z, toX: target.x, toZ: target.z, radius: p.splashRadius, color: p.color });
+          this.visualEvents.push({
+            kind: 'splash',
+            fromX: target.x,
+            fromZ: target.z,
+            toX: target.x,
+            toZ: target.z,
+            radius: p.splashRadius,
+            color: p.color,
+          });
         } else {
           this.applyDamage(target, p.damage, p.synergyChill, 'rapid', p.towerLevel, p.sourceTowerId);
-          this.visualEvents.push({ kind: 'impact', fromX: target.x, fromZ: target.z, toX: target.x, toZ: target.z, color: p.color });
         }
         this.projectiles.splice(i, 1);
       } else {
@@ -708,9 +901,17 @@ export class GameEngine {
       const e = this.enemies[i];
       if (e.hp <= 0) {
         this.kills += 1;
+        this.visualEvents.push({
+          kind: 'reward',
+          fromX: e.x,
+          fromZ: e.z,
+          toX: e.x,
+          toZ: e.z,
+          color: '#ffe16b',
+          radius: e.reward,
+        });
         this.gold += e.reward;
         this.goldEarned += e.reward;
-        this.visualEvents.push({ kind: 'kill', fromX: e.x, fromZ: e.z, toX: e.x, toZ: e.z, radius: e.radius, color: CONFIG.enemies[e.type].color });
         this.enemies.splice(i, 1);
       }
     }
@@ -721,26 +922,10 @@ export class GameEngine {
   }
 
   private formatUpcomingWave(): string {
-    const ENEMY_ZH: Record<EnemyType, string> = {
-      scout: '侦察兵',
-      sprinter: '疾跑兵',
-      trooper: '突击步兵',
-      armored: '重甲狂徒',
-      shielded: '护盾无人机',
-      golem: '攻城魔像',
-      boss: '无畏领主'
-    };
-    if (this.phase === 'victory' || this.phase === 'defeat') {
-      return `战斗结束 · 共 ${this.wave}/${CONFIG.waves.length} 波`;
-    }
-    if (this.phase === 'wave') {
-      const rem = this.enemies.length + this.spawnQueue.length;
-      return `第 ${this.wave}/${CONFIG.waves.length} 波交战中 · 剩余 ${rem} 敌`;
-    }
-    const nextIdx = Math.min(CONFIG.waves.length - 1, this.wave);
+    const nextIdx = Math.min(CONFIG.waves.length - 1, this.phase === 'wave' ? this.wave - 1 : this.wave);
     const w = CONFIG.waves[nextIdx];
-    const desc = w.groups.map((g) => `${ENEMY_ZH[g.type]} ×${g.count}`).join(' + ');
-    return `准备第 ${w.wave}/${CONFIG.waves.length} 波 · ${desc}`;
+    const desc = w.groups.map((g) => `${g.count}x ${CONFIG.enemies[g.type].name}`).join(' + ');
+    return `W${w.wave}: ${desc}`;
   }
 
   getState(): GameStateSnapshot {
@@ -756,18 +941,24 @@ export class GameEngine {
       goldEarned: this.goldEarned,
       kills: this.kills,
       leaked: this.leaked,
-      leakedByType: { ...this.leakedByType },
       score: this.kills * 25 + this.lives * 50 + this.gold,
       speed: this.speed,
       autoWave: this.autoWave,
       paused: this.paused,
       selectedFamily: this.selectedFamily,
-      buildArmed: this.buildArmed,
       selectedTowerId: this.selectedTowerId,
-      hoverCell: this.hoverCell,
+      hoverCell: this.hoverCell ? [...this.hoverCell] : null,
       hoverCanBuild: this.hoverCanBuild,
       previewPath: this.previewPath ? this.previewPath.map((c): [number, number] => [c[0], c[1]]) : null,
-      obstacles: CONFIG.grid.obstacles.map((c): [number, number] => [c[0], c[1]]),
+      obstacles: this.ore.filter((o) => o.hp > 0).map((o) => [o.x, o.z]),
+      ore: this.ore.map((o) => ({ ...o })),
+      oreTarget: this.oreTarget,
+      focusId: this.focusId,
+      oreIncome: this.oreIncome,
+      undoId: this.undoId,
+      canRetryWave: this.checkpoint !== null,
+      retryWaveNumber: this.checkpoint ? this.checkpoint.wave + 1 : null,
+      pending: this.spawnQueue.length + this.enemies.length,
       upcomingWavePreview: this.formatUpcomingWave(),
       towers: this.towers.map((t) => ({
         id: t.id,
@@ -779,9 +970,8 @@ export class GameEngine {
         totalSpent: t.totalSpent,
         totalDamage: Math.round(t.totalDamage),
         kills: t.kills,
-        targetEnemyId: t.targetEnemyId ?? null,
         yaw: Number(t.yaw.toFixed(3)),
-        recoil: Number(t.recoil.toFixed(3))
+        recoil: Number(t.recoil.toFixed(3)),
       })),
       enemies: this.enemies.map((e) => ({
         id: e.id,
@@ -792,8 +982,7 @@ export class GameEngine {
         hp: Math.ceil(e.hp),
         maxHp: e.maxHp,
         chilled: e.chillTimer > 0,
-        hitFlash: e.hitFlash > 0,
-        path: e.path.map((c): [number, number] => [c[0], c[1]])
+        path: e.path.map((c): [number, number] => [c[0], c[1]]),
       })),
       path: this.mainPath.map((c): [number, number] => [c[0], c[1]]),
       pathLength: this.mainPath.length,
@@ -803,7 +992,7 @@ export class GameEngine {
       glBackend: this.glBackend,
       projectileCount: this.projectiles.length,
       sceneEntityCounts: { ...this.sceneEntityCounts },
-      damageSamples: this.damageSamples
+      damageSamples: this.damageSamples.map((d) => ({ ...d })),
     };
   }
 }
